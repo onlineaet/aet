@@ -387,7 +387,8 @@ tree  func_help_create_parent_iface_deref(FuncHelp *self,tree func,ClassName *pa
 /**
  * abc->getData 转 ((Parent*)abc)->getData();
  */
-tree  func_help_create_parent_deref(FuncHelp *self,tree func,ClassName *parent,tree parentField,location_t loc,tree *firstParm)
+tree  func_help_create_parent_deref(FuncHelp *self,tree func,ClassName *parent,
+      tree parentField,location_t loc,tree *firstParm)
 {
      int hasNamelessCall= class_util_has_nameless_call(func);
      n_debug("func_help_create_parent_deref 00 hasNamelessCall:%d",hasNamelessCall,parent->sysName);

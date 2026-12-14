@@ -37,7 +37,13 @@ MtcsPtxMath  *mtcs_ptx_math_new(MtcsMode *mtcsMode);
 const char   *mtcs_ptx_math_get_replace_funcname(MtcsPtxMath *self,const char *origName);
 char         *mtcs_ptx_math_get_link_funcname(MtcsPtxMath *self);
 nboolean      mtcs_ptx_math_convert_call(MtcsPtxMath *self,gimple *call);
-
+/**
+ * 是不是从库里取出的函数名
+ * origName = expf
+ * newName = __nv_expf
+ */
+nboolean     mtcs_ptx_math_is_map_name(MtcsPtxMath *self,char *origName,char *newName);
+void         mtcs_ptx_math_replace_return(MtcsPtxMath *self,char *funcName,NString *returnTypeStr);
 
 #endif
 

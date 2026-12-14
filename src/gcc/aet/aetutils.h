@@ -57,10 +57,10 @@ int            aet_utils_get_orgi_func_and_class_name(char *newName,char *classN
  */
 int            aet_utils_get_orgi_var_and_class_name(char *srcVarName,char *className,char *varName);
 void           aet_utils_create_string_token(c_token *token,uchar *str,int len);
-char*          aet_utils_create_init_method(char *sysName);
-char          *aet_utils_create_init_global_super_func_name(char *sysName);
-char          *aet_utils_create_init_inner_super_func_name(char *sysName);
-char          *aet_utils_get_sys_name_from_init_method(char *funcName);
+//创建对象初始化方法名
+void           aet_utils_create_init_method(char *sysName,char *buffer);
+void aet_utils_create_init_method_for_device(char *sysName,char *buffer);
+
 int            aet_utils_add_token(cpp_reader *pfile, const char *str,size_t len);
 int            aet_utils_add_token_with_location(cpp_reader *pfile, char *str,size_t len,location_t loc);
 int            aet_utils_add_token_with_force(cpp_reader *pfile, char *str,size_t len,location_t loc,nboolean force);
@@ -75,9 +75,9 @@ void           aet_utils_create_in_class_iface_var(char *ifaceName,char *result)
 void           aet_utils_create_finalize_name(char *className,char *result);
 nboolean       aet_utils_is_finalize_name(char *className,char *funcName);
 void           aet_utils_create_unref_name(char *className,char *funcName);
+void  aet_utils_create_unref_name_for_device(char *className,char *funcName);
 nboolean       aet_utils_is_unref_name(char *className,char *funcName);
 char          *aet_utils_convert_token_to_string(c_token *token);
-nboolean       aet_utils_is_inner_function(char *funcName);
 
 static inline nboolean   aet_utils_valid_tree(tree value)
 {
@@ -94,7 +94,6 @@ static inline void  aet_utils_print_loc(location_t loc)
 	    printf("----------------位置数据 %s %d %d\n",xloc.file, xloc.line, xloc.column);
 	}
 }
-
 
 /**
   * 得到当前时间的毫秒数

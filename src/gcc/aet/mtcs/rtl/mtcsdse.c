@@ -1864,7 +1864,7 @@ static void check_mem_read_rtx (MtcsDse *self,rtx *loc, struct dse_bb_info_type 
             return;
 
          remove = mtcs_alias_canon_true_dependence/*!canon_true_dependence*/(mtcsAlias,store_info->mem,
-         GET_MODE (store_info->mem), store_info->mem_addr, mem, mem_addr);
+                                    GET_MODE (store_info->mem), store_info->mem_addr, mem, mem_addr);
 
          if (remove){
             if (dump_file && (dump_flags & TDF_DETAILS))
@@ -1999,7 +1999,6 @@ static void scan_insn (MtcsDse *self,struct dse_bb_info_type * bb_info, rtx_insn
    insn_info->prev_insn = bb_info->last_insn;
    insn_info->insn = insn;
    bb_info->last_insn = insn_info;
-   bb_info->mtcsDse= self ;
    if (DEBUG_INSN_P (insn)){
       insn_info->cannot_delete = true;
       return;
@@ -2231,7 +2230,7 @@ static void dse_step1 (MtcsDse *self)
       memset (bb_info, 0, sizeof (dse_bb_info_type));
       bitmap_set_bit (self->all_blocks, bb->index);
       bb_info->regs_live = regs_live;
-
+      bb_info->mtcsDse = self;
       bitmap_copy (regs_live, DF_LR_IN (bb));
       mtcs_dfproblems_df_simulate_initialize_forwards/*!df_simulate_initialize_forwards*/(mtcsDfproblems,bb, regs_live);
 

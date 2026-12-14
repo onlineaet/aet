@@ -70,6 +70,7 @@ static const char *getInsnName_cb(MtcsOutput *mtcsOutput,int code);
 //原型 mtcsoutput.h void (*encode_section_info) (MtcsOutput *self,tree decl, rtx rtl, int first ATTRIBUTE_UNUSED);
 static void encodeSectionInfo_cb(MtcsOutput *mtcsOutput,tree decl, rtx rtl, int first ATTRIBUTE_UNUSED);
 static void outputDebugFile_cb(MtcsOutput *self,int emitted_number,char *fileName);
+static nboolean needChangeMemSIToSF_cb(MtcsOutput *mtcsOutput,const char *templ, rtx *operands);
 
 static void mtcsPtxInsnOutputInit(MtcsPtxOutput *self)
 {
@@ -81,6 +82,7 @@ static void mtcsPtxInsnOutputInit(MtcsPtxOutput *self)
     mtcsOutput->encode_section_info = encodeSectionInfo_cb;
     //解决bug 082
     mtcsOutput->output_debug_file=outputDebugFile_cb;
+    mtcsOutput->needChangeMemSIToSF=needChangeMemSIToSF_cb;
 
     mtcs_ptx_output_set_target(self,(void *)mtcsMode->target);//该方法在ptx-insns-output.c中实现
     mtcs_output_set_insn_data(mtcsOutput,ptx_insn_data,0);
@@ -220,6 +222,7 @@ static void nvptx_output_softstack_switch (MtcsPtxOutput *self,bool entering,rtx
 /* Output a pattern for a move instruction.  */
 /* SYM is a SYMBOL_REF.  If it refers to an external function, record
    it as needed.  */
+//原型 nvptx_output_mov_insn nvptx-protos.h nvptx.cc
 const char *mtcs_ptx_output_mov_insn (MtcsPtxOutput *self,rtx dst, rtx src)
 {
   MtcsOutput *mtcsOutput=(MtcsOutput *)self;
@@ -303,7 +306,6 @@ const char *mtcs_ptx_output_return (MtcsPtxOutput *self)
 /* Output INSN, which is a call to CALLEE with result RESULT.  For ptx, this
    involves writing .param declarations and in/out copies into them.  For
    indirect calls, also write the .callprototype.  */
-
 const char *mtcs_ptx_output_call_insn (MtcsPtxOutput *self,rtx_insn *insn, rtx result, rtx callee)
 {
    MtcsOutput *mtcsOutput=(MtcsOutput *)self;
@@ -654,10 +656,8 @@ void mtcs_ptx_output_print_operand (MtcsPtxOutput *self, rtx x, int code)
    MtcsAsm *mtcsAsm=mtcs_target_get_asm(mtcsTarget);
    MtcsRTL *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
 
-
    FILE *file=mtcsAsm->asmFile;
-   n_debug("mtcsptxoutput.c -----nvptx.cc -----51-- TARGET_PRINT_OPERAND void nvptx_print_operand"
-         "(FILE *file, rtx x, int code) code:%d %c\n",code,code);
+   n_debug("mtcsptxoutput.c -----nvptx.cc -----51-- TARGET_PRINT_OPERAND nvptx_print_operand code:%d %c\n",code,code);
 
    if (code == '.'){
       x = mtcsOutput->current_insn_predicate;
@@ -674,6 +674,7 @@ void mtcs_ptx_output_print_operand (MtcsPtxOutput *self, rtx x, int code)
    }
    enum rtx_code x_code = GET_CODE (x);
    machine_mode mode = GET_MODE (x);
+   //n_debug("mtcsptxoutput.c -----nvptx.cc -----51--00 code:%d %c %d %s mode:%d\n",code,code,x_code,GET_RTX_NAME(x_code),mode);
    switch (code){
       case 'x':
          if (mtcsOutput->current_output_insn != NULL
@@ -735,6 +736,11 @@ void mtcs_ptx_output_print_operand (MtcsPtxOutput *self, rtx x, int code)
                mode = mtcs_ptx_maybe_split_mode (mtcsPtx,inner_mode);
             else
                mode = inner_mode;
+         }
+         //修复 bug 104
+         if(self->changeSIToSF && mode == PTX_SImode){
+            mode = (machine_mode)PTX_SFmode;
+            self->changeSIToSF = FALSE;
          }
          fprintf (file, "%s", mtcs_mode_get_type (mtcsMode,mode, code == 't'));
          break;
@@ -844,7 +850,6 @@ common:
             case SUBREG:
             {
                n_debug("A3---------code:%d %c\n",code,code);
-
                rtx inner_x = SUBREG_REG (x);
                machine_mode inner_mode = GET_MODE (inner_x);
                machine_mode split = mtcs_ptx_maybe_split_mode (mtcsPtx,inner_mode);
@@ -863,13 +868,11 @@ common:
 
             case REG:
                n_debug("A4---------code:%d %c\n",code,code);
-
                mtcs_ptx_output_output_reg (self, REGNO (x), mtcs_ptx_maybe_split_mode (mtcsPtx,mode));
                break;
 
             case MEM:
                n_debug("A5---------code:%d %c\n",code,code);
-
                fputc ('[', file);
                mtcs_ptx_output_print_address_operand (self, XEXP (x, 0), mode);
                fputc (']', file);
@@ -877,7 +880,6 @@ common:
 
             case CONST_INT:
                n_debug("A6---------code:%d %c\n",code,code);
-
                mtcs_output_addr_const ((MtcsOutput*)self, x);
                break;
 
@@ -885,7 +887,6 @@ common:
             case SYMBOL_REF:
             case LABEL_REF:
                n_debug("A7---------code:%d %c\n",code,code);
-
                /* We could use output_addr_const, but that can print things like
                "x-8", which breaks ptxas.  Need to ensure it is output as
                "x+-8".  */
@@ -894,7 +895,6 @@ common:
 
             case CONST_DOUBLE:
                n_debug("A8---------code:%d %c\n",code,code);
-
                long vals[2];
                mtcs_real_real_to_target/*!real_to_target*/(mtcsReal,vals, CONST_DOUBLE_REAL_VALUE (x), mode);
                vals[0] &= 0xffffffff;
@@ -908,7 +908,6 @@ common:
             case CONST_VECTOR:
             {
                n_debug("A9---------code:%d %c\n",code,code);
-
                unsigned n = CONST_VECTOR_NUNITS (x);
                fprintf (file, "{ ");
                for (unsigned i = 0; i < n; ++i) {
@@ -923,11 +922,7 @@ common:
                break;
 
             default:
-               fprintf(stderr,"mtcsptxoutput.c -----nvptx.cc -----51cc %d %c\n",code,code);
-
                mtcs_output_addr_const ((MtcsOutput*)self, x);
-               fprintf(stderr,"mtcsptxoutput.c -----nvptx.cc -----51dd %d %c\n",code,code);
-
          }
    }
 }
@@ -978,6 +973,40 @@ static void outputDebugFile_cb(MtcsOutput *mtcsOutput,int emitted_number,char *f
    //fprintf(stderr,"outputDebugFile_cb -- %s\n",str->str);
 }
 
+/**
+ * 1. 当前模板是 ld 加载模板。
+ * 2. 目的操作数是 SUBREG。
+ * 3. SUBREG_REG(operands[0]) 是 SFmode 寄存器。
+ */
+static nboolean needChangeMemSIToSF_cb(MtcsOutput *mtcsOutput,const char *templ, rtx *operands)
+{
+    if (!templ || !operands)
+        return false;
+    // 必须是当前的 ld 输出模板
+    if (!strstr(templ, "ld%A1%u1"))
+        return false;
+    // 目的操作数
+    rtx dest = operands[0];
+    // 源操作数
+    rtx src = operands[1];
+    if(!dest || !src)
+       return false;
+    // 源操作数必须是 MEM:SI
+    if (!MEM_P(src) || GET_MODE(src) != PTX_SImode)
+        return false;
+    // 目的操作数必须是 SUBREG
+    if (GET_CODE(dest) != SUBREG)
+        return false;
+    // SUBREG 内部必须是 SFmode 寄存器
+    rtx inner = SUBREG_REG(dest);
+    if (!REG_P(inner) || GET_MODE(inner) !=PTX_SFmode)
+        return false;
+
+    MtcsPtxOutput *self = (MtcsPtxOutput *)mtcsOutput;
+    self->changeSIToSF = TRUE;
+    return self->changeSIToSF;
+}
+
 //解决 bug 082
 char *mtcs_ptx_output_get_debug_file(MtcsPtxOutput *self)
 {
@@ -1018,6 +1047,8 @@ static void encodeSectionInfo_cb(MtcsOutput *mtcsOutput,tree decl, rtx rtl, int 
       mtcs_print_rtl(stderr,rtl);
    }
 }
+
+
 
 
 MtcsPtxOutput  *mtcs_ptx_output_new(MtcsMode *mtcsMode)

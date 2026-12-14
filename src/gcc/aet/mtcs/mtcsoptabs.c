@@ -4741,7 +4741,7 @@ static bool get_extraction_insn (MtcsOptabs *self,extraction_insn *insn,
       if (target_rtx_have_insv/*!targetm.have_insv*/(mtcsMachine->tmrtx)
       && get_traditional_extraction_insn (self,insn, type, mode,
                          mtcsMachine->tmrtx->code_for_insv/*!targetm.code_for_insv*/, 0, 3))
-    return true;
+         return true;
       return get_optab_extraction_insn (self,insn, type, mode, insv_optab,
                     insvmisalign_optab, 2);
 
@@ -4749,17 +4749,15 @@ static bool get_extraction_insn (MtcsOptabs *self,extraction_insn *insn,
       if (target_rtx_have_extv/*!targetm.have_extv*/(mtcsMachine->tmrtx)
       && get_traditional_extraction_insn (self,insn, type, mode,
             mtcsMachine->tmrtx->code_for_extv/*!targetm.code_for_extv*/, 1, 0))
-    return true;
-      return get_optab_extraction_insn (self,insn, type, mode, extv_optab,
-                    extvmisalign_optab, 3);
+         return true;
+      return get_optab_extraction_insn (self,insn, type, mode, extv_optab,extvmisalign_optab, 3);
 
     case EP_extzv:
       if (target_rtx_have_extzv/*!targetm.have_extzv*/(mtcsMachine->tmrtx)
       && get_traditional_extraction_insn(self,insn, type, mode,
             mtcsMachine->tmrtx->code_for_extzv/*!targetm.code_for_extzv*/, 1, 0))
-    return true;
-      return get_optab_extraction_insn(self,insn, type, mode, extzv_optab,
-                    extzvmisalign_optab, 3);
+         return true;
+      return get_optab_extraction_insn(self,insn, type, mode, extzv_optab,extzvmisalign_optab, 3);
 
     default:
       gcc_unreachable ();
@@ -4789,12 +4787,17 @@ static bool get_best_extraction_insn (MtcsOptabs *self,extraction_insn *insn,
   MTCS_FOR_EACH_MODE_FROM (mtcsMode,mode_iter,
           mtcs_mode_smallest_int_mode_for_size/*!smallest_int_mode_for_size*/(mtcsMode,struct_bits)){
       scalar_int_mode mode = mode_iter.require ();
+      n_debug("mtcsoptabs.c get_best_extraction_insn 00 %d %d %d %d %d\n",pattern,type,struct_bits,field_mode,mode);
       if (get_extraction_insn(self,insn, pattern, type, mode)){
+         n_debug("mtcsoptabs.c get_best_extraction_insn 11 %d %d %d %d %d\n",pattern,type,struct_bits,field_mode,mode);
+
           MTCS_FOR_EACH_MODE_FROM (mtcsMode,mode_iter, mode){
               mode = mode_iter.require ();
               if (maybe_gt (mtcs_mode_get_size(mtcsMode,mode), mtcs_mode_get_size(mtcsMode,field_mode))
                 || mtcs_mode_truly_noop_truncation_p/*!TRULY_NOOP_TRUNCATION_MODES_P*/(mtcsMode,insn->field_mode,field_mode))
                   break;
+              n_debug("mtcsoptabs.c get_best_extraction_insn 22 %d %d %d %d %d\n",pattern,type,struct_bits,field_mode,mode);
+
               get_extraction_insn(self,insn, pattern, type, mode);
           }
           return true;

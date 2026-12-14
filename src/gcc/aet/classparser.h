@@ -55,7 +55,7 @@ struct _ClassParser
    ClassPackage *classPackage;
    ClassPermission *classPermission;
    ClassBuild *classBuild;
-   ClassParserState state;
+   ClassParserState state; //状态
    IntrinsicParser *intrinsicParser;
    ClassName *currentClassName;
    char *fileName;
@@ -95,7 +95,8 @@ nboolean           class_parser_add_include(ClassParser *self);
 //是否正在加入aet.h头文件
 nboolean           class_parser_is_add_include(ClassParser *self);
 
-struct c_typespec class_parser_parser_class(ClassParser *self);
+//生成 c_typespec 之前 struct c_declspecs *specs已经有一些属性了，比如用户输入的__attribute__(mic())
+struct c_typespec class_parser_parser_class(ClassParser *self,tree attributes);
 
 #endif
 

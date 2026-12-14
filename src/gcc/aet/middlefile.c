@@ -75,6 +75,7 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #include "mtcslink.h"
 #include "mtcsparser.h"
 #include "genericcode.h"
+#include "classimpl.h"
 
 static void middleFileInit(MiddleFile *self)
 {
@@ -124,7 +125,6 @@ static char *compressData(char *data,int *returnLen)
     *returnLen=total;
     return newData;
 }
-
 
 static void warn_string_init (location_t loc, tree type, tree value,enum tree_code original_code)
 {
@@ -179,18 +179,6 @@ static int file_exists (const char *name)
   return access (name, R_OK) == 0;
 }
 
-
-
-MiddleFile *middle_file_get()
-{
-   static MiddleFile *singleton = NULL;
-   if (!singleton){
-      singleton =n_slice_alloc0 (sizeof(MiddleFile));
-      middleFileInit(singleton);
-   }
-   return singleton;
-}
-
 //---------------------------------------新的处理方式---------------------
 
 void middle_file_delete_collect_file(MiddleFile *self)
@@ -204,39 +192,34 @@ void middle_file_delete_collect_file(MiddleFile *self)
    sprintf(newName,"%s.collect.o",objfile);
    if(file_exists(newName))
       remove(newName);
-   sprintf(newName,"%s.mtcs_collect.o",objfile);
-   if(file_exists(newName))
-      remove(newName);
 }
 
 extern FILE *asm_out_file;
 
 /*
- * 把文本按 byte 输出到汇编
- */
-static void write_bytes_text (FILE *fp,const char *content)
-{
-   const unsigned char *p;
-   if (fp == NULL)
-      return;
-   if (content == NULL)
-      return;
-   p = (const unsigned char *) content;
-   while (*p){
-      fprintf (fp,"\t.byte 0x%02x\n",(unsigned int)*p);
-      p++;
-   }
-   /*
-   * 字符串结束符
-   */
-   fprintf (fp,"\t.byte 0x00\n");
-}
-
-/*
  * 向 .s 文件追加一个文本 section
+ * 记录:cfile+","+ofile+","+sysName+","+...
  */
-static void writeNote (const char *content)
+static void writeNote (nboolean haveMtcs)
 {
+    ClassImpl *classImpl = class_impl_get();
+    NString *codes=n_string_new("");
+    char *cfile = in_fnames[0];
+    char *ofile = makefile_parm_get_object_file(makefile_parm_get());
+    n_string_append(codes,cfile);
+    n_string_append(codes,FILE_SPERATOR_STRING);
+    n_string_append(codes,ofile);
+    n_string_append(codes,FILE_SPERATOR_STRING);
+    n_string_append(codes,haveMtcs?"1":"0");
+    n_string_append(codes,FILE_SPERATOR_STRING);
+    int count = classImpl->compileClass.count;
+    int i;
+    for(i=0;i<count;i++){
+       n_string_append(codes,classImpl->compileClass.sysName[i]);
+       if(i<count-1)
+          n_string_append(codes,FILE_SPERATOR_STRING);
+    }
+    char *content = codes->str;
     FILE *fp;
     /*
      * GCC 当前汇编文件名
@@ -258,27 +241,48 @@ static void writeNote (const char *content)
     /*
      * 写入文本
      */
-    write_bytes_text (fp, content);
+    const unsigned char *p = (const unsigned char *) content;
+    while (*p){
+       fprintf (fp,"\t.byte 0x%02x\n",(unsigned int)*p);
+       p++;
+    }
+    /*
+    * 字符串结束符
+    */
+    fprintf (fp,"\t.byte 0x00\n");
     /*
      * 回到 text section
      * 防止影响后续汇编
      */
     fprintf (fp,".text\n");
+    n_string_free(codes,TRUE);
 }
 
 #define HEAD_START "HEAD_START:"
 #define HEAD_END "HEAD_END:"
 
-static void saveFile(NString *codes,nboolean useMtcs)
+static void saveFile(NString *codes/*!,nboolean useMtcs*/)
 {
    char  *objfile=makefile_parm_get_object_file(makefile_parm_get());
    char newName[255];
-   if(!useMtcs)
-      sprintf(newName,"%s.collect.o",objfile);
-   else
-      sprintf(newName,"%s.mtcs_collect.o",objfile);
+   sprintf(newName,"%s.collect.o",objfile);
    FILE *fp=fopen(newName,"w");
    fwrite(codes->str,1,codes->len,fp);
+   fclose(fp);
+}
+
+/**
+ * 写入第二次编译的结果文件，用来防止重复编译第二次
+ * second.o 后缀 aetcollect中采用
+ */
+static void writeSecondOuputFile()
+{
+   char  *objfile=makefile_parm_get_object_file(makefile_parm_get());
+   char newName[255];
+   sprintf(newName,"%s.%s",objfile,SECOND_COMPILE_OUTPUT_FILE);
+   FILE *fp=fopen(newName,"w");
+   char *buffer="ok";
+   fwrite(buffer,1,strlen(buffer),fp);
    fclose(fp);
 }
 
@@ -286,25 +290,29 @@ void middle_file_save_note(MiddleFile *self)
 {
    if(makefile_parm_is_second_compile(makefile_parm_get())){
       printf("middle_file_save_note 是第二次编译 %s,写入原aetprog。time:%llu\n",in_fnames[0]);
-      writeNote(makefile_parm_get_object_file(makefile_parm_get()));
+      //写入.o文件
+      nboolean haveMtcs = mtcs_parser_have_mtcs(mtcs_parser_get());
+      writeNote(haveMtcs);
+      writeSecondOuputFile();
       return;
    }
    NString *content=n_string_new("");
    int action = 0;
+   //是否需要实现super
+   char *save = super_call_get_save(class_impl_get()->superCall);
+   if(save){
+      action+=COMPILE_SUPER_IMPL;
+      n_string_append(content,save);
+      n_free(save);
+   }
    //接口检查 接口信息是在一起的，来自classmgr中的ifaceCheckCodes
-   char *save=iface_impl_check(iface_impl_get());
+   save=iface_impl_check(iface_impl_get());
    if(save){
       action+=COMPILE_IFACE_IMPL_CHECK;
       n_string_append(content,save);
       n_free(save);
    }
-   //接口实现
-   save=iface_impl_save(iface_impl_get());
-   if(save){
-      action+=COMPILE_IFACE;
-      n_string_append(content,save);
-      n_free(save);
-   }
+
    save=block_mgr_save(block_mgr_get());
    if(save){
       action+=COMPILE_BLOCK;
@@ -329,11 +337,14 @@ void middle_file_save_note(MiddleFile *self)
       n_string_append(content,genericParser->funcWithGBBuffer->str);
    }
    nboolean haveMtcs = mtcs_parser_have_mtcs(mtcs_parser_get());
+   //说明与aet无关
    if(!enter_aet && action==0 && !haveMtcs){
       n_string_free(content,TRUE);
       return;
    }
-   writeNote(makefile_parm_get_object_file(makefile_parm_get()));
+   writeNote(haveMtcs);
+   if(action==0)
+      return;
    NString *codes=n_string_new("");
    n_string_append(codes,HEAD_START);
    n_string_append(codes,"\n");
@@ -344,36 +355,40 @@ void middle_file_save_note(MiddleFile *self)
       self->compileParam=n_strdup(aetEnv);
    }
    n_string_append_printf(codes,"params=%s\n",self->compileParam);
+   /*
    if(haveMtcs){
       n_string_append(codes,"usemtcs=1\n");
    }
+   */
    n_string_append(codes,HEAD_END);
    n_string_append(codes,"\n");
 
    n_string_append(codes,content->str);
    n_string_append(codes,"\n");
-   saveFile(codes,haveMtcs);
+   saveFile(codes/*!,haveMtcs*/);
 }
 
-
+/**
+ * 从收集文件xxx.colllect.o中取出指定开始到结束的内容
+ */
 static NPtrArray  *readData(const char *content,char *startTag,char *endTag)
 {
    char *c=content;
    NPtrArray *array=n_ptr_array_new();
-     while(strstr(c,startTag)){
-        char *start=strstr(c,startTag);
-        //printf("r0 is :%s\n",start);
-        char *n=start+strlen(startTag)+1;//加1跳过 CLASS_BLOCK_START 后的\n号
-        char *end=strstr(n,endTag);
-        int len=strlen(n);
-        int remain=strlen(end);
-        char *ret=xmalloc(len-remain+1);
-        memcpy(ret,n,len-remain);
-        ret[len-remain]='\0';
-        n_ptr_array_add(array,ret);
-        c = end+strlen(endTag);
-     }
-     return array;
+   while(strstr(c,startTag)){
+      char *start=strstr(c,startTag);
+      //printf("r0 is :%s\n",start);
+      char *n=start+strlen(startTag)+1;//加1跳过 CLASS_BLOCK_START 后的\n号
+      char *end=strstr(n,endTag);
+      int len=strlen(n);
+      int remain=strlen(end);
+      char *ret=xmalloc(len-remain+1);
+      memcpy(ret,n,len-remain);
+      ret[len-remain]='\0';
+      n_ptr_array_add(array,ret);
+      c = end+strlen(endTag);
+   }
+   return array;
 }
 
 typedef enum
@@ -381,11 +396,12 @@ typedef enum
    HEAD_DATA,
    IFACE_CHECK,
    IFACE_INFO,
-   IFACE_IMPL,
+   SUPER_CALL_IMPL,
    GENERIC_GRAPH,
    GENERIC_BLOCK,
    GENERIC_FWGB,
    MTCS_LINK,
+   DATA_LENGTH
 }DataIndx;
 
 /**
@@ -395,12 +411,11 @@ static NPtrArray **extractData(char *content)
 {
    NPtrArray *head = readData(content,HEAD_START,HEAD_END);
    if(head->len>1)
-      error("头只能有一个");
+      error("HEAD_START 只能有一个");
    //对应 middle_file_func_check
    NPtrArray *ifaceCheck = readData(content,CLASS_IFACE_NEED_CHECK_START,CLASS_IFACE_NEED_CHECK_END);
    NPtrArray *locaIfaceInfo=readData(content,CLASS_IFACE_INFO_START,CLASS_IFACE_INFO_END);
-   //对应 iface_impl_compile_ready
-   NPtrArray *ifaceImpl=iface_impl_create_impl_codes(content);
+   NPtrArray *superCallArray = super_call_create_array(content);
    //generic_graph_ready
    NPtrArray *graphArray  = generic_graph_read(content);
    //对应 block_mgr_ready
@@ -410,11 +425,11 @@ static NPtrArray **extractData(char *content)
    //对应 mtcs_parser_link_func
    NPtrArray *mtcslinkArray =mtcs_link_create_array(content);
 
-   NPtrArray **ms=xmalloc(sizeof(void*)*8);
+   NPtrArray **ms=xmalloc(sizeof(void*)*DATA_LENGTH);
    ms[HEAD_DATA]=head;
    ms[IFACE_CHECK]=ifaceCheck;
    ms[IFACE_INFO]=locaIfaceInfo;
-   ms[IFACE_IMPL]=ifaceImpl;
+   ms[SUPER_CALL_IMPL]=superCallArray;
    ms[GENERIC_GRAPH]=graphArray;
    ms[GENERIC_BLOCK]=block;
    ms[GENERIC_FWGB]=fwgb;
@@ -564,24 +579,67 @@ static void createGenericZero (bool is_shared,int maxsize)
   rest_of_decl_compilation (decl, /*top_level=*/1, /*at_end=*/0);
 }
 
-void middle_file_collect(MiddleFile *self)
+static void removeRepeat(char *objectRootPath)
 {
-   char *fileName = getenv("GCC_AET_COLLECT_PATH");
-   if(fileName==NULL){
-      fatal_error (input_location, "GCC_AET_COLLECT_PATH 是空的");
-      return ;
+   char *garrays[200];
+   int count = generic_code_get_seond_compile_file (objectRootPath,garrays);
+   if(count ==0)
+      return;
+   char *sarrays[200];
+   int count2 = super_call_get_seond_compile_file(objectRootPath,sarrays);
+   if(count2==0)
+      return;
+   int i,j;
+   char *compileSuperCallFiles[200];
+   int compileFileCount = 0;
+   for(i=0;i<count2;i++){
+      nboolean find=FALSE;
+      for(j=0;j<count;j++){
+         if(startswith(sarrays[i],garrays[j])){
+           //在泛型文件中找到重复的
+            find=TRUE;
+            break;
+         }
+      }
+      if(!find){
+         compileSuperCallFiles[compileFileCount++] = sarrays[i];
+      }
    }
-   char buffer[1024*150];
-   FILE *fp=fopen(fileName,"r");
-   int rev=fread(buffer,1,1024*150,fp);
-   if(rev<=0)
-      fatal_error (input_location, "GCC_AET_COLLECT_PATH %s 是空的",fileName);
-   buffer[rev]='\0';
-   fclose(fp);
 
-   nchar **items=n_strsplit(buffer,"\n",-1);
+   if(compileFileCount != count2){
+      //说明有重复的，重新写入到文件 AET_SUPER_CALL_FILE_LIST中
+      super_call_rewrite_second_compile_file(objectRootPath,compileSuperCallFiles,compileFileCount);
+   }
+}
+
+/**
+ * content的内容来自aetcollect
+ * 所有的.o的aetprog+收集的文件列表+目标
+ * 用 static char * SEPARATION ="#$%"; 分隔
+ */
+void middle_file_collect(MiddleFile *self,const char *content)
+{
+   static char * SEPARATION ="#$%";
+   const char *head="R\"%%%(";
+
+   char *remain = strstr(content,SEPARATION);
+   int len = strlen(content)-strlen(remain);
+   char *aetprogs=xmalloc(len+1);
+   memcpy(aetprogs,content,len);
+   aetprogs[len]='\0';
+   remain+=strlen(SEPARATION);
+   char *remain1 = strstr(remain,SEPARATION);
+   len = strlen(remain)-strlen(remain1);
+   char *collectPath=xmalloc(len+1);
+   memcpy(collectPath,remain,len);
+   collectPath[len]='\0';
+   remain1+=strlen(SEPARATION);
+
+   char *targetTag = remain1;
+   aetprogs+=strlen(head);
+   nchar **items=n_strsplit(collectPath,"\n",-1);
    int length= n_strv_length(items);
-   if(items[length-1] == NULL || strlen(items[length-1])==0)
+   if(length>0 && (items[length-1] == NULL || strlen(items[length-1])==0))
       length--;
    self->arrays=xmalloc(sizeof(void*)*length);
    //如果链接文件小于5,单线程处理，否则多线程处理
@@ -601,7 +659,6 @@ void middle_file_collect(MiddleFile *self)
       pthread_t ps[threads];
       ThreadData *td[threads];
       for(i=0;i<threads;i++){
-         pthread_attr_t attr;
          int start = i*avg;
          int end = start+avg;
          if(i==threads-1)
@@ -612,8 +669,9 @@ void middle_file_collect(MiddleFile *self)
          threadData->fileList = items;
          threadData->self = self;
          td[i] = threadData;
-         int ret = pthread_create (&ps[i], &attr, readFile_cb, (void *)threadData);
-         if (ret == EAGAIN){
+         int ret = pthread_create (&ps[i], NULL, readFile_cb, (void *)threadData);
+         if (ret != 0){
+            fprintf(stderr, "pthread_create: %s (%d)\n",xstrerror(ret), ret);
             error("创建线程出错。");
             return ;
          }
@@ -626,6 +684,7 @@ void middle_file_collect(MiddleFile *self)
          td[i]=NULL;
       }
    }
+
    char  *ofile = makefile_parm_get_object_file(makefile_parm_get());
    NFile *f=n_file_new(ofile);
    NFile *parent=n_file_get_parent_file(f);
@@ -633,31 +692,39 @@ void middle_file_collect(MiddleFile *self)
    const  char *objectRootPath = n_file_get_absolute_path(canonical);
    //对应 middle_file_func_check
    iface_impl_valid(iface_impl_get(),self->arrays,length,IFACE_CHECK,IFACE_INFO);
-   //实现接口的文件列表
-   iface_impl_compile_ready(iface_impl_get(),objectRootPath,self->arrays,length,IFACE_IMPL);
+   super_call_create_second_compile_file(self->arrays,length,SUPER_CALL_IMPL,aetprogs,objectRootPath);
    generic_graph_ready(generic_graph_get(),self->arrays,length,GENERIC_GRAPH);
    block_mgr_ready(block_mgr_get(),self->arrays,length,GENERIC_BLOCK);
    generic_parser_ready(generic_parser_get(),self->arrays,length,GENERIC_FWGB);
+   //经过 generic_graph_ready block_mgr_ready generic_parser_ready 生成需要二次编译的泛型文件
    generic_code_create_block_codes(generic_code_get(),objectRootPath);
    mtcs_parser_link_func(mtcs_parser_get(),objectRootPath,self->arrays,length,MTCS_LINK);
-
    //保存接口，泛型，mtcs
    createGlobalVar(self,self->arrays,length,IFACE_INFO);
    int  max = generic_graph_get_max_generic_unit(generic_graph_get());
-   char *targetTag = getenv("GCC_AET_TARGET");
    int storageSizeAtLib = aet_lib_get_generic_zero_storage_size(aet_lib_get());
    n_debug("targetTag is :%s max:%d lib:%d\n",targetTag,max,storageSizeAtLib);
    max = storageSizeAtLib>max?storageSizeAtLib:max;
    max = max>2048?max:2047;
-   if(!strcmp(targetTag,"0")){
+   if(targetTag[0]=='0'){
       //可执行文件
       createGenericZero(false,max);
-   }else  if(!strcmp(targetTag,"1")){
+   }else  if(targetTag[0]=='1'){
       //so
       createGenericZero(true,max);
    }else{
       printf(".a文件不需要生成全局变量:%s\n",GENERIC_ZERO_STORAGE);
    }
+   //编译泛型文件和调用super$的文件可能重复，需要从AET_SUPER_CALL_FILE_LIST剔除在泛型文件列表中的重复文件。
+   removeRepeat(objectRootPath);
 }
 
-
+MiddleFile *middle_file_get()
+{
+   static MiddleFile *singleton = NULL;
+   if (!singleton){
+      singleton =n_slice_alloc0 (sizeof(MiddleFile));
+      middleFileInit(singleton);
+   }
+   return singleton;
+}

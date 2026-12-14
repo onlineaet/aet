@@ -69,7 +69,6 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #include "mtcsparser.h"
 #include "makefileparm.h"
 
-
 static void freeClass_cb(npointer userData)
 {
   printf("funcmgr free free %p\n",userData);
@@ -169,7 +168,7 @@ static location_t getDeclaratorLocation(struct c_declarator *declarator)
       }
    }
    if(id_loc>2*input_location){
-      n_warning("struct c_declarator 的位置大于当前输入位置，不正常!!! %u %u\n",id_loc,input_location);
+      //n_warning("struct c_declarator 的位置大于当前输入位置，不正常!!! %u %u\n",id_loc,input_location);
       id_loc=input_location;
       declarator->id_loc=input_location;
    }
@@ -203,14 +202,7 @@ static ClassFunc *getClassFunc(FuncMgr *self,tree decl,ClassName *className)
 		n_warning("找不到类%s的函数集合。",className->sysName);
 		return NULL;
 	}
-	tree funName=DECL_NAME(decl); //函数名
-	char *mangleName=IDENTIFIER_POINTER(funName);
-	ClassFunc *my=getEntity(array,mangleName);
-	if(my==NULL){
-		n_debug("类%s中的函数%s不存在！。",className->sysName,mangleName);
-		return NULL;
-	}
-	return my;
+	return getEntity(array,IDENTIFIER_POINTER(DECL_NAME(decl)));
 }
 
 static ClassFunc *getClassFuncFromStatic(FuncMgr *self,tree decl,ClassName *className)
@@ -220,14 +212,7 @@ static ClassFunc *getClassFuncFromStatic(FuncMgr *self,tree decl,ClassName *clas
 		n_warning("找不到类%s的函数集合。",className->sysName);
 		return NULL;
 	}
-	tree funName=DECL_NAME(decl); //函数名
-	char *mangleName=IDENTIFIER_POINTER(funName);
-	ClassFunc *my=getEntity(array,mangleName);
-	if(my==NULL){
-	    n_debug("类%s中的函数%s不存在！。",className->sysName,mangleName);
-		return NULL;
-	}
-	return my;
+   return getEntity(array,IDENTIFIER_POINTER(DECL_NAME(decl)));
 }
 
 static int getSerialNumber(FuncMgr *self,ClassName *className)
@@ -273,14 +258,6 @@ static nboolean setEntity(ClassFunc *item, tree classTree,enum func_from_code co
       }
    }
    return repeat;
-}
-
-static nboolean  setFieldDecl(FuncMgr *self,tree decl,ClassName *className,enum func_from_code code)
-{
-	ClassFunc *func=getClassFunc(self,decl,className);
-	if(func==NULL)
-		return FALSE;
-	return class_func_set_decl(func,decl,code);
 }
 
 /**
@@ -464,19 +441,6 @@ static ClassFunc *addFunc(FuncMgr *self,tree structTree,ClassName *className,enu
    return func;
 }
 
-static nboolean  setStaticDecl(FuncMgr *self,tree decl,ClassName *className,enum func_from_code code)
-{
-	ClassFunc *item=getClassFuncFromStatic(self,decl,className);
-	if(item==NULL)
-		return FALSE;
-	if(code==STRUCT_DECL){
-	   item->fieldDecl=decl;
-	}else if(code==CLASS_IMPL_DEFINE){
-	   item->fromImplDefine=decl;
-	}
-	return class_func_set_decl(item,decl,code);
-}
-
 //0表示没有错误，但不创建classfunc
 //1表示成功创建了classfunc
 //2表示classfunc已存在。
@@ -631,29 +595,25 @@ ClassFunc *func_mgr_start_func_define(FuncMgr *self,struct c_declspecs *specs,
 }
 
 /**
- * 完成类函数定义
+ * 准备进入函数体
  */
-nboolean  func_mgr_end_func_define(FuncMgr *self,tree decl,ClassName *className)
+nboolean  func_mgr_ready_func_define(FuncMgr *self,tree decl,ClassName *className)
 {
-	enum func_from_code fromType=CLASS_IMPL_DEFINE;
+   enum func_from_code fromType=CLASS_IMPL_DEFINE;
    enum tree_code code=TREE_CODE(decl);
-   if(code!=FUNCTION_DECL){
-        n_warning("不是一个函数声明! %s",get_tree_code_name(TREE_CODE(decl)));
-        return FALSE;
-   }
-   if(className==NULL){
-        n_warning("CLASS 没有名字 !");
-        return FALSE;
-   }
-    //函数名的线索来自
-   nboolean ok= setFieldDecl(self,decl,className,fromType);
-   if(!ok){
-      n_info("在静态表中找有没有对应的函数 %s",IDENTIFIER_POINTER(DECL_NAME(decl)));
-      nboolean re=setStaticDecl(self,decl,className,fromType);
-      return re;
-   }
+   gcc_assert(decl && TREE_CODE(decl)==FUNCTION_DECL);
    ClassFunc *func=getClassFunc(self,decl,className);
-   ok=class_func_is_same_generic(func);
+   if(!func){
+      func=getClassFuncFromStatic(self,decl,className);
+      if(!func)
+         return FALSE;
+      return class_func_set_decl(func,decl,fromType);
+   }
+
+   if(!class_func_set_decl(func,decl,fromType)){
+      return FALSE;
+   }
+   nboolean ok=class_func_is_same_generic(func);
    GenericModel *fungen=c_aet_get_func_generics_model(decl);
    if(fungen){
       if(!aet_utils_valid_tree(func->fieldDecl)){
@@ -711,13 +671,46 @@ NPtrArray *func_mgr_get_constructors(FuncMgr *self,ClassName *className)
 	NPtrArray* data=n_ptr_array_new();
 	for(i=0;i<array->len;i++){
 		ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
-		if(strcmp(item->orgiName,className->userName)==0/* && aet_utils_valid_tree(item->fieldDecl)*/){
-			//printf("func_mgr_get_constructors %s %s\n",item->mangleFunName,className->sysName);
+		if(class_func_is_ctor(item))
 			n_ptr_array_add(data,item);
-		}
 	}
 	return data;
 }
+
+/**
+ * 是否有设备构造函数
+ */
+nboolean  func_mgr_have_device_constructor(FuncMgr *self,ClassName *className)
+{
+   NPtrArray *array=(NPtrArray *)n_hash_table_lookup(self->hashTable,className->sysName);
+   if(array==NULL || array->len==0)
+      return FALSE;
+   int i;
+   for(i=0;i<array->len;i++){
+      ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
+      if(class_func_is_device(item) && class_func_is_ctor(item))
+         return TRUE;
+   }
+   return FALSE;
+}
+
+/**
+ * 有没有主机构造函数
+ */
+nboolean  func_mgr_have_host_constructor(FuncMgr *self,ClassName *className)
+{
+   NPtrArray *array=(NPtrArray *)n_hash_table_lookup(self->hashTable,className->sysName);
+   if(array==NULL || array->len==0)
+      return FALSE;
+   int i;
+   for(i=0;i<array->len;i++){
+      ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
+      if(!class_func_is_device(item) && class_func_is_ctor(item))
+         return TRUE;
+   }
+   return FALSE;
+}
+
 
 int func_mgr_get_orig_func_and_class_name(FuncMgr *self,char *mangleName,char *className,char *funcName)
 {
@@ -726,22 +719,6 @@ int func_mgr_get_orig_func_and_class_name(FuncMgr *self,char *mangleName,char *c
 
 
 //--------------------------------以下是静态函数------------------------------------
-nboolean func_mgr_set_static_func_premission(FuncMgr *self,ClassName *className,tree funDecl,ClassPermissionType permission,nboolean isFinal)
-{
-   NPtrArray *array=(NPtrArray *)n_hash_table_lookup(self->staticHashTable,className->sysName);
-   if(array==NULL)
-	   return FALSE;
-   int i;
-   for(i=0;i<array->len;i++){
-	   ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
-	   if(item->fieldDecl==funDecl){
-		   item->permission=permission==CLASS_PERMISSION_DEFAULT?CLASS_PERMISSION_PROTECTED:permission;
-		   item->isFinal=isFinal;
-		   return TRUE;
-	   }
-   }
-   return FALSE;
-}
 
 /**
  * 用系统名（带包名的）生成函数名，而field生成函数名用的是用户名
@@ -845,7 +822,11 @@ nboolean  func_mgr_change_static_func_decl(FuncMgr *self,
    return result;
 }
 
-nboolean  func_mgr_set_static_func_decl(FuncMgr *self,tree funcDecl,ClassName *className,nboolean define)
+/**
+ * 如果在class$中是静态函数定义，fnddecl即是STRUCT_DECL也是CLASS_IMPL_DEFINE
+ */
+nboolean  func_mgr_set_static_func_decl(FuncMgr *self,tree funcDecl,ClassName *className,
+      ClassPermissionType permission,nboolean isFinal,nboolean define)
 {
    enum tree_code code=TREE_CODE(funcDecl);
    if(code!=FUNCTION_DECL){
@@ -853,12 +834,18 @@ nboolean  func_mgr_set_static_func_decl(FuncMgr *self,tree funcDecl,ClassName *c
       return FALSE;
    }
    //函数名的线索来自
-   tree funName=DECL_NAME(funcDecl); //函数名
-   char *mangleName=IDENTIFIER_POINTER(funName);
-   n_debug("func_mgr_set_static_func_decl 00 %s funcDecl:%p className:%s",mangleName,funcDecl,className->sysName);
-   nboolean ok = setStaticDecl(self,funcDecl,className,STRUCT_DECL);
-   if(define)
-      ok= setStaticDecl(self,funcDecl,className,CLASS_IMPL_DEFINE);
+   ClassFunc *func=getClassFuncFromStatic(self,funcDecl,className);
+   gcc_assert(func);
+   //先设权限再设decl
+   class_func_set_premession(func,permission == CLASS_PERMISSION_DEFAULT?CLASS_PERMISSION_PROTECTED:permission);
+   class_func_set_final(func,isFinal);
+   nboolean ok = class_func_set_decl(func,funcDecl,STRUCT_DECL);
+   n_debug("func_mgr_set_static_func_decl 00 %s funcDecl:%p className:%s define:%d",
+         func->mangleFunName,funcDecl,className->sysName,define);
+   if(define){
+      class_func_set_static_from_class(func,TRUE);//静态定义业自class中。
+      ok = class_func_set_decl(func,funcDecl,CLASS_IMPL_DEFINE);
+   }
    return ok;
 }
 
@@ -1079,6 +1066,41 @@ ClassFunc *func_mgr_get_static_method(FuncMgr *self,char *sysName,char *mangle)
 	}
 	return NULL;
 }
+
+ClassFunc *func_mgr_get_static_init_method(FuncMgr *self,char *sysName,char *origName)
+{
+   if(sysName==NULL || origName==NULL)
+      return NULL;
+   NPtrArray *array=(NPtrArray *)n_hash_table_lookup(self->staticHashTable,sysName);
+   if(array==NULL)
+         return NULL;
+   int i;
+   for(i=0;i<array->len;i++){
+      ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
+      if(strcmp(item->orgiName,origName)==0){
+         return item;
+      }
+   }
+   return NULL;
+}
+
+ClassFunc *func_mgr_get_static_init_method_new(FuncMgr *self,char *sysName,char *origName)
+{
+   if(sysName==NULL || origName==NULL)
+      return NULL;
+   NPtrArray *array=(NPtrArray *)n_hash_table_lookup(self->staticHashTable,sysName);
+   if(array==NULL)
+         return NULL;
+   int i;
+   for(i=0;i<array->len;i++){
+      ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
+      if(strcmp(item->orgiName,origName)==0){
+         return item;
+      }
+   }
+   return NULL;
+}
+
 
 static ClassFunc *getStaticClassFuncByMangleName(FuncMgr *self,char *sysName,char *mangle)
 {
@@ -1421,19 +1443,20 @@ static nboolean  isKernelOrDevice(FuncMgr *self,NHashTable *hash,ClassName *clas
    return FALSE;
 }
 
-nboolean      func_mgr_have_kernel_func(FuncMgr *self,ClassName *className)
+/**
+ * 是否存在类核函数
+ */
+nboolean  func_mgr_have_kernel_func(FuncMgr *self,ClassName *className)
 {
-   if(isKernelOrDevice(self,self->hashTable,className,TRUE))
-      return TRUE;
-   return isKernelOrDevice(self,self->staticHashTable,className,TRUE);
+   return isKernelOrDevice(self,self->hashTable,className,TRUE);
 }
 
-//有没有类设备函数和静态设备函数
+/**
+ * 是否存在类设备函数
+ */
 nboolean      func_mgr_have_device_func(FuncMgr *self,ClassName *className)
 {
-   if(isKernelOrDevice(self,self->hashTable,className,FALSE))
-      return TRUE;
-   return isKernelOrDevice(self,self->staticHashTable,className,FALSE);
+   return isKernelOrDevice(self,self->hashTable,className,FALSE);
 }
 
 //根据主机函数获取对应的分裂函数
@@ -1676,6 +1699,9 @@ ClassFunc *func_mgr_get_ref(FuncMgr *self)
    return self->aobjectRef;
 }
 
+/**
+ * 获取AObject unref
+ */
 ClassFunc *func_mgr_get_unref(FuncMgr *self)
 {
    if(self->aobjectUnref)
@@ -1683,6 +1709,68 @@ ClassFunc *func_mgr_get_unref(FuncMgr *self)
    self->aobjectUnref = getRefOrUnref(self,"unref");
    gcc_assert(self->aobjectUnref);
    return self->aobjectUnref;
+}
+
+ClassFunc *func_mgr_get_device_unref(FuncMgr *self,ClassName *className)
+{
+   if(className==NULL)
+      return NULL;
+   NPtrArray *array=(NPtrArray *)n_hash_table_lookup(self->hashTable,className->sysName);
+   if(array==NULL || array->len == 0)
+      return NULL;
+   char name[256];
+   aet_utils_create_unref_name_for_device(className->userName,name);
+   for(int i=0;i<array->len;i++){
+      ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
+      if(item->isUnref && strcmp(item->orgiName,name)==0)
+         return item;
+   }
+   return NULL;
+}
+
+//获取析构函数
+ClassFunc *func_mgr_get_finalize(FuncMgr *self,ClassName *className)
+{
+   if(className==NULL)
+       return NULL;
+    NPtrArray *array=(NPtrArray *)n_hash_table_lookup(self->hashTable,className->sysName);
+    if(array==NULL || array->len == 0)
+       return NULL;
+    for(int i=0;i<array->len;i++){
+       ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
+       if(item->isFinalized)
+          return item;
+    }
+    return NULL;
+}
+
+/**
+ * 是否主机的unref
+ */
+nboolean   func_mgr_is_host_unref(FuncMgr *self,tree fieldDecl)
+{
+   ClassFunc *func = func_mgr_get_unref(self);
+   return func->fieldDecl == fieldDecl;
+
+}
+/**
+ * 是否设备的unref
+ */
+nboolean   func_mgr_is_device_unref(FuncMgr *self,tree fieldDecl)
+{
+   NHashTableIter iter;
+   npointer key, value;
+   n_hash_table_iter_init(&iter, self->hashTable);
+   int count=0;
+   while (n_hash_table_iter_next(&iter, &key, &value)) {
+      NPtrArray *arrays=(NPtrArray *)value;
+      for(int i=0;i<arrays->len;i++){
+         ClassFunc *func=n_ptr_array_index(arrays,i);
+         if(func->isUnref && func->isMtcsFunc && func->fieldDecl == fieldDecl)
+            return TRUE;
+      }
+   }
+   return FALSE;
 }
 
 FuncMgr *func_mgr_get()

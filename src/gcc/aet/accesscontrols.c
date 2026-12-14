@@ -263,7 +263,6 @@ static void createGlobalVar(char *varName,unsigned char *data,size_t length)
  */
 void access_controls_save_access_code(AccessControls *self,ClassName *className)
 {
-
     ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
     if(class_info_is_interface(info))
         return;
@@ -510,12 +509,12 @@ static void checkMethod(AccessControls *self,AccessEnv *env)
       ClassInfo *callInfo=class_mgr_get_class_info(class_mgr_get(),env->callSysName);
       ClassName *call=&callInfo->className;
       char *callPackage=call->package;
-      //如果调用类没有包名，但类实现现其它类实现在一起，并且其中某个类实现声明有包名，则调用类使用这个包名
-      if(callPackage==NULL)
-         callPackage= getPackageFromClassImpl(self);
+      //如果调用类没有包名，但类实现与其它类实现在一起，并且其中某个类实现声明有包名，则调用类使用这个包名
+      if(callPackage == NULL)
+         callPackage = getPackageFromClassImpl(self);
       if(isSamePackage(callee->package,callPackage)) //同一个包内
          return;
-      ClassRelationship ship=   class_mgr_relationship(class_mgr_get(), env->callSysName,calleeFuncSysName);
+      ClassRelationship ship = class_mgr_relationship(class_mgr_get(), env->callSysName,calleeFuncSysName);
       if(ship==CLASS_RELATIONSHIP_CHILD)
          return;
       if(callPackage==NULL && callee->package == NULL &&

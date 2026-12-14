@@ -473,7 +473,8 @@ static void createCodes(NPtrArray *array,NString *codes)
    if(onlyFuncNameArray->len>0){
       if(strcmp(platName,"cuda")==0){
          //cuda_libdevice_80.ptx文件安装在和libaet.so的一个目录
-         char *computeVersion = aet_mediator_get_compute_version(aet_mediator_get(),platName,version,isa,(AetMediatorUser*)mtcs_parser_get());
+         char *computeVersion = aet_mediator_get_compute_version(aet_mediator_get(),
+               platName,version,isa,(AetMediatorUser*)mtcs_parser_get());
          char *libDevicePath=getLibDevicePath();
          char fileName[512];
          sprintf(fileName,"%scuda_libdevice_%s.ptx",libDevicePath,computeVersion);
@@ -495,7 +496,8 @@ static void createCodes(NPtrArray *array,NString *codes)
             return;
          }
          char *ptxcode=catchLibDeviceCodes(n_file_get_absolute_path(file),onlyFuncNameArray);
-         char *varName=aet_mediator_get_asm_var_name(aet_mediator_get(),platName,version,isa,NULL,(AetMediatorUser*)mtcs_parser_get());
+         char *varName=aet_mediator_get_asm_var_name(aet_mediator_get(),
+               platName,version,isa,NULL,(AetMediatorUser*)mtcs_parser_get());
          n_string_append_printf(codes,"const char %s[]= R\"%%%(\n%s\n )%%%\";\n\n",varName,ptxcode);
          {
               char *aetDump=getenv ("GCC_AET_DUMP");
@@ -769,17 +771,15 @@ void  mtcs_link_add(MtcsLink *self,const char *linkFuncNames,int version,int isa
       }
    }
 
-   if(!find){
-      if(linkFuncNames!=NULL){
-         char fileName[512];
-         nboolean haveMtcs = mtcs_parser_have_mtcs(mtcs_parser_get());
-         gcc_assert(haveMtcs);
-         //创建的文件名与middle的一样
-         char  *objfile=makefile_parm_get_object_file(makefile_parm_get());
-         sprintf(fileName,"%s.mtcs_collect.o",objfile);
-         LinkInfo *info=newLinkInfo(fileName,linkFuncNames,version,isa,platName);
-         n_ptr_array_add(self->linkInfoArray,info);
-      }
+   if(!find && linkFuncNames!=NULL){
+      char fileName[512];
+      nboolean haveMtcs = mtcs_parser_have_mtcs(mtcs_parser_get());
+      gcc_assert(haveMtcs);
+      //创建的文件名与middle的一样
+      char  *objfile=makefile_parm_get_object_file(makefile_parm_get());
+      sprintf(fileName,"%s.collect.o",objfile);
+      LinkInfo *info=newLinkInfo(fileName,linkFuncNames,version,isa,platName);
+      n_ptr_array_add(self->linkInfoArray,info);
    }
 }
 

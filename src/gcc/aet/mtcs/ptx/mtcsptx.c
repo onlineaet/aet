@@ -165,10 +165,6 @@
 
 int test_abort =0;//用来测试的
 
-
-//记录疑问
-//mtcs_mode_get_type/*!nvptx_ptx_type_from_mode*/ machine mode 与nptx值不一样，因为一个是主机的machine mode，另外一个是nvptx的
-
 struct declared_libfunc_hasher : ggc_cache_ptr_hash<rtx_def>
 {
   static hashval_t hash (rtx x) { return htab_hash_pointer (x); }
@@ -176,7 +172,6 @@ struct declared_libfunc_hasher : ggc_cache_ptr_hash<rtx_def>
 };
 
 static GTY((cache))  hash_table<declared_libfunc_hasher> *declared_libfuncs_htab;
-
 
 #define PTX_ASM_APP_ON "\t// #APP \n"
 #define PTX_ASM_APP_OFF "\t// #NO_APP \n"
@@ -1512,10 +1507,9 @@ static bool useBlocksForConstantP_cb(MtcsTarget *self, machine_mode mode,const_r
 //原型 targetm.truly_noop_truncation (GET_MODE_PRECISION (MODE1),GET_MODE_PRECISION (MODE2)))#define TARGET_TRULY_NOOP_TRUNCATION nvptx_truly_noop_truncation
 static bool trulyNoopTruncation_cb(MtcsTarget *self, poly_uint64 outprec,poly_uint64 inprec)
 {
-   n_debug("mtcsptx.c -----nvptx.cc -----74-- TARGET_TRULY_NOOP_TRUNCATION bool nvptx_truly_noop_truncation (poly_uint64, poly_uint64)\n");
+   n_debug("mtcsptx.c -----nvptx.cc -----74-- trulyNoopTruncation_cb\n");
    return false;
 }
-
 
 /* Emit to STREAM the assembler syntax for an insn operand whose memory
    address is X.  */
@@ -2245,7 +2239,6 @@ static nboolean isSupport_cb (MtcsTarget *mtcsTarget,char *target ,char *isa)
    int sm =  ptx_tool_get_isa (isa);
    if(sm==-1)
       return FALSE;
-
    return mtcsTarget->platformInfo.isa>=sm;
 }
 

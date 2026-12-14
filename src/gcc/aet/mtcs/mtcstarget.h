@@ -95,6 +95,8 @@
 #include "mtcsdfscan.h"
 #include "mtcscselib.h"
 #include "mtcsoutofssa.h"
+#include "mtcscfganal.h"
+#include "mtcsssater.h"
 
 //引入mtcsdfcore.h 报错 ../../gcc-14/gcc/df.h:622:55: error: invalid use of incomplete type ‘struct basic_block_def’
 //#include "mtcsdfcore.h"
@@ -535,7 +537,9 @@ struct _MtcsTarget
    MtcsPort *mtcsPort;
    MtcsGimpleExpr *mtcsGimpleExpr;
    MtcsSsaAddress *mtcsSsaAddress;
+   MtcsCfganal *mtcsCfganal;
    MtcsMachine *mtcsMachine;//包含各种target
+   MtcsSsaTer *mtcsSsaTer;
 
    //避免头文件引入 tree-ssa-live.h
    //mtcsSsaCoalesce *mtcsSsaCoalesce;
@@ -647,6 +651,7 @@ MtcsIraMgr         *mtcs_target_get_ira_mgr(MtcsTarget *self);
 MtcsReload1        *mtcs_target_get_reload1(MtcsTarget *self);
 MtcsDce            *mtcs_target_get_dce(MtcsTarget *self);
 MtcsCseLib         *mtcs_target_get_cse_lib(MtcsTarget *self);
+MtcsCfganal        *mtcs_target_get_cfganal(MtcsTarget *self);
 
 #define            mtcs_target_get_ssa_propagate(mtcsTarget)  (MtcsSsaPropagate *)mtcsTarget->mtcsSsaPropagate;
 
@@ -662,6 +667,8 @@ MtcsGimpleExpr     *mtcs_target_get_gimple_expr(MtcsTarget *self);
 #define             mtcs_target_get_ssa_coalesce(mtcsTarget)  (MtcsSsaCoalesce *)mtcsTarget->mtcsSsaCoalesce;
 MtcsSsaAddress     *mtcs_target_get_ssa_address(MtcsTarget *self);
 MtcsMachine        *mtcs_target_get_machine(MtcsTarget *self);
+MtcsSsaTer         *mtcs_target_get_ssa_ter(MtcsTarget *self);
+
 /**
  * 引入#include "ipa/mtcsipaprop.h"
  * error: ‘ipa_edge_args_sum_t’ does not name a type; did you mean ‘gt_pch_nx_ipa_edge_args_sum_t’?

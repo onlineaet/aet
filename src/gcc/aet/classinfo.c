@@ -512,39 +512,62 @@ nboolean   class_info_have_iface(ClassInfo *self,ClassName *ifaceName)
 }
 
 /**
- * 设置是不是一个内在目标的类
+ * 是否有 mic,mii
  */
-void class_info_set_intrinsic_class(ClassInfo *self)
+static tree getMiiOrMicAttribute (tree attrs,const char *attrName)
 {
-   tree recordTypeDecl=lookup_name(aet_utils_create_ident(self->className.sysName));
-   if(!aet_utils_valid_tree(recordTypeDecl)){
-      n_error("没有类%s声明。",self->className.sysName);
-      return ;
+   for (const_tree attr = attrs; attr; attr = TREE_CHAIN (attr)){
+      char *name=IDENTIFIER_POINTER(TREE_PURPOSE (attr));
+      if(!strcmp(name,attrName))
+         return attr;
    }
-   tree intrinsicClass=lookup_attribute (MTCS_INTRINSIC_IMPLEMENTS, DECL_ATTRIBUTES (recordTypeDecl));
-   if(intrinsicClass){
+   return NULL_TREE;
+}
+
+void class_info_set_intrinsic_class(ClassInfo *self,tree attrs)
+{
+   tree miiAtt=getMiiOrMicAttribute(attrs,MTCS_INTRINSIC_IMPLEMENTS);
+   if(miiAtt){
       if(!class_info_is_class(self)){
          error_at(self->declLoc,"%s只能是普通类的属性。",MTCS_INTRINSIC_IMPLEMENTS);
       }else{
          int count=0;
-         for (tree a = TREE_VALUE (intrinsicClass); a; a = TREE_CHAIN (a)){
-               count++;
+         tree list = NULL_TREE;
+         for (tree a = TREE_VALUE (miiAtt); a; a = TREE_CHAIN (a)){
+            count++;
+            list=tree_cons (NULL_TREE, TREE_VALUE (a), list);
          }
          if(count==0){
-            error_at(self->declLoc,"类 %s 的属性 %s 第一个参数是目标名。如:\"ptx\",\"gcn\"等。",
-                  self->className.userName,MTCS_INTRINSIC_IMPLEMENTS);
-            return ;
+            error_at(self->declLoc,"类 %s 的属性 %s 第一个参数是目标名。如:\"cuda\",\"gcn\"等。",
+            self->className.userName,MTCS_INTRINSIC_IMPLEMENTS);
          }
+         list = nreverse(list);
+         self->miiAttributeParms = list;
          self->isMII = TRUE;
       }
-   }
-
-   intrinsicClass=lookup_attribute (MTCS_INTRINSIC_CLASS, DECL_ATTRIBUTES (recordTypeDecl));
-   if(intrinsicClass){
-      if(!class_info_is_class(self)){
-         error_at(self->declLoc,"%s只能是普通类的属性。",MTCS_INTRINSIC_CLASS);
-      }else{
-         self->isMIC = TRUE;
+   }else{
+      //mic 有两个参数，如果没有加入缺省的
+      tree micAttr=getMiiOrMicAttribute(attrs,MTCS_INTRINSIC_CLASS);
+      if(micAttr){
+         if(!class_info_is_class(self)){
+            error_at(self->declLoc,"%s只能是普通类的属性。",MTCS_INTRINSIC_CLASS);
+         }else{
+            int count=0;
+            tree list = NULL_TREE;
+            for (tree a = TREE_VALUE (micAttr); a; a = TREE_CHAIN (a)){
+               list=tree_cons (NULL_TREE, TREE_VALUE (a), list);
+               count++;
+            }
+            if(count==0){
+               list=tree_cons (NULL_TREE, get_identifier("param1"), list);
+               list=tree_cons (NULL_TREE, get_identifier("param2"), list);
+            }else if(count==1){
+               list=tree_cons (NULL_TREE, get_identifier("param2"), list);
+            }
+            list = nreverse(list);
+            self->micAttributeParms = list;
+            self->isMIC = TRUE;
+         }
       }
    }
 }
@@ -553,12 +576,7 @@ tree   class_info_get_mic_attribute(ClassInfo *self)
 {
    if(!self)
       return NULL_TREE;
-   tree recordTypeDecl=lookup_name(aet_utils_create_ident(self->className.sysName));
-   if(!aet_utils_valid_tree(recordTypeDecl))
-      return NULL_TREE;
-
-   tree intrinsicClass=lookup_attribute (MTCS_INTRINSIC_CLASS, DECL_ATTRIBUTES (recordTypeDecl));
-   return intrinsicClass;
+   return self->micAttributeParms;
 }
 
 
@@ -566,19 +584,14 @@ tree    class_info_get_mii_attribute(ClassInfo *self)
 {
    if(!self)
       return NULL_TREE;
-   tree recordTypeDecl=lookup_name(aet_utils_create_ident(self->className.sysName));
-   if(!aet_utils_valid_tree(recordTypeDecl))
-      return NULL_TREE;
-
-   tree intrinsicClass=lookup_attribute (MTCS_INTRINSIC_IMPLEMENTS, DECL_ATTRIBUTES (recordTypeDecl));
-   return intrinsicClass;
+   return self->miiAttributeParms;
 }
-
 
 nboolean class_info_is_mic(ClassInfo *self)
 {
    return self->isMIC;
 }
+
 nboolean class_info_is_mii(ClassInfo *self)
 {
    return self->isMII;

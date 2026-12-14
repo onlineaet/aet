@@ -341,7 +341,6 @@ tree   class_ctor_create_default_decl(ClassCtor *self,ClassName *className,tree 
    struct c_declarator *pointerLast= make_pointer_declarator (quals_attrs, fundecl);
    int errInfo=0;
    ClassFunc *newFunc=func_mgr_change_class_func_decl(func_mgr_get(),pointerLast,className,structType,&errInfo);
-
    tree decls = NULL_TREE;
    tree postfix_attrs = NULL_TREE;
    tree d = grokfield (c_parser_peek_token (parser)->location,pointerLast, specs, NULL_TREE, &all_prefix_attrs,NULL);
@@ -349,43 +348,13 @@ tree   class_ctor_create_default_decl(ClassCtor *self,ClassName *className,tree 
    DECL_CHAIN (d) = decls;
    decls = d;
    if(newFunc && errInfo==0){
+      class_func_set_premession(newFunc,CLASS_PERMISSION_PUBLIC);
       class_func_set_decl(newFunc,d,STRUCT_DECL);
-      newFunc->permission=CLASS_PERMISSION_PUBLIC;
    }
    //加入人工创建的构造函数声明。这个方法调用发生在classparser中
+   class_func_set_artificial(newFunc,TRUE);
    n_ptr_array_add(self->artificialCtors,n_strdup(className->sysName));
    return decls;
-}
-
-/**
- * 加缺省的构造函数定义
- */
-void class_ctor_build_default_define(ClassCtor *self,ClassName *className)
-{
-   c_parser *parser=self->parser->parser;
-   if(class_mgr_is_interface(class_mgr_get(),className))
-      return;
-
-   c_token *constructor = c_parser_peek_token (parser);
-   int tokenCount=parser->tokens_avail;
-   if(tokenCount+5>AET_MAX_TOKEN){
-      error("token太多了");
-      return;
-   }
-   int i;
-   for(i=tokenCount;i>0;i--){
-      aet_utils_copy_token(&parser->tokens[i-1],&parser->tokens[i-1+5]);
-   }
-   aet_utils_create_token(&parser->tokens[4],CPP_CLOSE_BRACE,"}",1);
-   aet_utils_create_token(&parser->tokens[3],CPP_OPEN_BRACE,"{",1);
-   aet_utils_create_token(&parser->tokens[2],CPP_CLOSE_PAREN,")",1);
-   aet_utils_create_token(&parser->tokens[1],CPP_OPEN_PAREN,"(",1);
-   aet_utils_create_token(&parser->tokens[0],CPP_NAME,className->sysName,(int)strlen(className->sysName));
-   parser->tokens[0].id_kind=C_ID_TYPENAME;//关键
-   parser->tokens_avail=tokenCount+5;
-   aet_print_token_in_parser("class_ctor_build_default_define className Abc(){}---- %s",className->sysName);
-   //加入人工创建的构造函数声明。这个方法调用发生在classparser中
-   n_ptr_array_add(self->artificialCtors,n_strdup(className->sysName));
 }
 
 nboolean   class_ctor_have_default_define(ClassCtor *self,ClassName *className)
@@ -822,6 +791,7 @@ void class_ctor_add_call(ClassCtor *self,tree call)
 /**
  * TFirst();
  * aet_parser_c_parser_declspecs只解析到TFirst ,后面的 *留到aet_parser_c_parser_declarator处理
+ * TFrist进入了声明说明符c_declspecs 因为是类型，不是ident,如果是ident进入的是c_declarator
  */
 nboolean class_ctor_parser_from_specs(ClassCtor *self,ClassName *className,struct c_declspecs *specs)
 {
@@ -832,19 +802,20 @@ nboolean class_ctor_parser_from_specs(ClassCtor *self,ClassName *className,struc
    if(!typeName || TREE_CODE(typeName)!=TYPE_DECL || !DECL_NAME(typeName))
       return FALSE;
    const char *name = IDENTIFIER_POINTER(DECL_NAME(typeName));
+   int i;
    if(name && !strcmp(className->sysName,name)){
       n_debug("classparser.c createConstructor c_declspecs 的类型是 :%s\n",name);
       if(c_parser_next_token_is (parser, CPP_OPEN_PAREN)){
          //这是一个构造函数，要加入 * TFirst，用户代码 TFirst在specs已解析为返回的类型
          int tokenCount=parser->tokens_avail;
-         int i;
          for(i=tokenCount;i>0;i--)
             aet_utils_copy_token(&parser->tokens[i-1],&parser->tokens[i-1+2]);
-
          aet_utils_create_token(&parser->tokens[0],CPP_MULT,"*",1);
          aet_utils_create_token(&parser->tokens[1],CPP_NAME,className->userName,(int)strlen(className->userName));
+         //这里TFirst才真正变成函数名，所以位置从声明说明符c_declspecs中取 //因为构造函数的名字也是类的类型名。
+         parser->tokens[1].location = specs->locations[cdw_typedef];
          parser->tokens_avail=tokenCount+2;
-         aet_print_token_in_parser("classparser.c class_ctor_parser_from_specs className ---- %s %s",
+         aet_print_token_in_parser("class_ctor_parser_from_specs className ---- %s %s",
                   className->sysName,className->userName);
          return TRUE;
       }
@@ -860,3 +831,16 @@ ClassCtor *class_ctor_new()
     return self;
 }
 
+////////////////新版的-------------
+/**
+ * 加缺省的构造函数定义
+ */
+void class_ctor_build_default_define_new(ClassCtor *self,ClassName *className,NString *codes)
+{
+   n_string_append(codes,className->sysName);
+   n_string_append(codes,"()\n");
+   n_string_append(codes,"{\n");
+   n_string_append(codes,"}\n");
+   //加入人工创建的构造函数声明。这个方法调用发生在classparser中
+   n_ptr_array_add(self->artificialCtors,n_strdup(className->sysName));
+}

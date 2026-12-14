@@ -43,6 +43,7 @@ struct _MtcsClones
 MtcsClones          *mtcs_clones_new(MtcsMode *mtcsMode);
 struct cgraph_node  *mtcs_clones_clone_func (MtcsClones *self,struct cgraph_node *origNode);
 struct varpool_node *mtcs_clones_clone_var(MtcsClones *self,struct varpool_node *origNode);
+void                 mtcs_clones_inline(MtcsClones *self);
 
 void                 mtcs_clones_test_edge(MtcsClones *self);
 

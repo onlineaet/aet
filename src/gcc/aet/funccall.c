@@ -326,7 +326,8 @@ static tree callParentOrParentIface(FuncCall *self,tree func,CandidateFunc *sele
                exprlist->ordered_remove(0);
                vec_safe_insert (exprlist, 0, firstParm);
             }
-        }else   if(aet_utils_valid_tree(item->fromImplDefine) && allscope){
+        }
+        /*else   if(aet_utils_valid_tree(item->fromImplDefine) && allscope){
             n_debug("func_call_select parentClass 11 有定义直接用,说明两个类的实现都在同一个c文件 类:%s\n",selected->sysName);
             tree selfVarOrParm = (*exprlist)[0];
             ClassName *parentClassName=class_mgr_get_class_name_by_sys(class_mgr_get(),selected->sysName);
@@ -335,6 +336,7 @@ static tree callParentOrParentIface(FuncCall *self,tree func,CandidateFunc *sele
             vec_safe_insert (exprlist, 0, castToParent);
             decl=item->fromImplDefine;
         }
+        */
     }
     return decl;
 }
@@ -408,7 +410,8 @@ static CandidateFunc *selectStaticByRecursion(FuncCall *self,ClassName *classNam
    if(className==NULL || orgiName==NULL || className->sysName==NULL)
       return NULL;
 
-   CandidateFunc *result=select_field_get_static_func(select_field_get(),className,orgiName,exprlist,origtypes,arg_loc,expr_loc,errors);
+   CandidateFunc *result=select_field_get_static_func(select_field_get(),
+         className,orgiName,exprlist,origtypes,arg_loc,expr_loc,errors);
    if(result==NULL){
       ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
       n_debug("func_help_select_static_func_by_recursion 再一次从父类找静态方法 selectFunc ---ttt %s %p",
@@ -612,7 +615,8 @@ tree func_call_super_select(FuncCall *self,tree func,vec<tree, va_gc> *exprlist,
       error_at(expr_loc,"接口类%qs的方法%qs不能通过super调用。",className->sysName,funName);
       return last;
    }else{
-      item=selectFunc(self,lowClassName,funName,exprlist,origtypes,arg_loc,expr_loc,FALSE,generics,funcGenericDefine,errors,selRet);
+      item=selectFunc(self,lowClassName,funName,exprlist,origtypes,arg_loc,expr_loc,
+            FALSE,generics,funcGenericDefine,errors,selRet);
       if(item!=NULL){
          //参数总是self，也是className的最子类
          // printf("func_call_super_select 找到了 11 方法就在父类中 class:%s face:%s mangleFunName:%s lowClassName:%s\n",
@@ -637,7 +641,8 @@ tree func_call_super_select(FuncCall *self,tree func,vec<tree, va_gc> *exprlist,
 }
 
 tree func_call_static_select(FuncCall *self,tree func,vec<tree, va_gc> *exprlist,
-		         vec<tree, va_gc> *origtypes,vec<location_t> arg_loc,location_t expr_loc,FuncPointerError **errors,SelectFunc *selRet)
+		         vec<tree, va_gc> *origtypes,vec<location_t> arg_loc,
+		         location_t expr_loc,FuncPointerError **errors,SelectFunc *selRet)
 {
    AET_LANG_FLAG_3(func)==0;
    tree id=DECL_NAME (func);
@@ -648,7 +653,7 @@ tree func_call_static_select(FuncCall *self,tree func,vec<tree, va_gc> *exprlist
    if(len==0)
       return error_mark_node;
    n_debug("func_call_static_select 00 name:%s className:%s func:%s %d\n",
-   IDENTIFIER_POINTER(id),currentClassName,funName,len);
+            IDENTIFIER_POINTER(id),currentClassName,funName,len);
    //第一步从本地找
    ClassName *className=class_mgr_get_class_name_by_sys(class_mgr_get(),currentClassName);
    if(className==NULL)

@@ -54,6 +54,9 @@
 #include "regs.h"
 #include "function-abi.h"
 
+#include "gimple.h"
+
+#include "gimple-iterator.h"
 
 #include "aet/aetprinttree.h"
 #include "mtcscfggimplestate.h"
@@ -218,9 +221,60 @@ static void delete_basic_block_cb (MtcsCfgState *self,basic_block bb)
    gimple_cfg_hooks.delete_basic_block(bb);
 }
 
+/* Splits basic block BB after statement STMT (but at least after the
+   labels).  If STMT is NULL, BB is split just after the labels.  */
+//原型  gimple_split_block tree-cfg.cc
+static basic_block gimple_split_block (MtcsCfgState *self,basic_block bb, void *stmt)
+{
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsCfgRtl *mtcsCfgRtl=mtcs_target_get_cfg_rtl(mtcsTarget);
+   MtcsCfg *mtcsCfg=mtcs_target_get_cfg(mtcsTarget);
+   MtcsCfgContext *mtcsCfgContext=mtcs_target_get_cfg_context(mtcsTarget);
+
+   gimple_stmt_iterator gsi;
+   gimple_stmt_iterator gsi_tgt;
+   gimple_seq list;
+   basic_block new_bb;
+   edge e;
+   edge_iterator ei;
+
+   new_bb = mtcs_cfg_context_create_empty_bb/*!create_empty_bb*/(mtcsCfgContext,bb);
+
+   /* Redirect the outgoing edges.  */
+   new_bb->succs = bb->succs;
+   bb->succs = NULL;
+   FOR_EACH_EDGE (e, ei, new_bb->succs)
+      e->src = new_bb;
+
+   /* Get a stmt iterator pointing to the first stmt to move.  */
+   if (!stmt || gimple_code ((gimple *) stmt) == GIMPLE_LABEL)
+      gsi = gsi_after_labels (bb);
+   else{
+      gsi = gsi_for_stmt ((gimple *) stmt);
+      gsi_next (&gsi);
+   }
+
+   /* Move everything from GSI to the new basic block.  */
+   if (gsi_end_p (gsi))
+      return new_bb;
+
+   /* Split the statement list - avoid re-creating new containers as this
+   brings ugly quadratic memory consumption in the inliner.
+   (We are still quadratic since we need to update stmt BB pointers,
+   sadly.)  */
+   gsi_split_seq_before (&gsi, &list);
+   set_bb_seq (new_bb, list);
+   for (gsi_tgt = gsi_start (list); !gsi_end_p (gsi_tgt); gsi_next (&gsi_tgt))
+      gimple_set_bb (gsi_stmt (gsi_tgt), new_bb);
+
+   return new_bb;
+}
+
+//原型
 static basic_block split_block_cb(MtcsCfgState *self,basic_block b, void * i)
 {
-   return gimple_cfg_hooks.split_block(b,i);
+   return gimple_split_block(self,b,i);/*!gimple_cfg_hooks.split_block(b,i);*/
 }
 
 static bool move_block_after_cb (MtcsCfgState *self,basic_block b, basic_block a)

@@ -39,6 +39,7 @@ struct _ClassBuild
 ClassBuild *class_build_new();
 char       *class_build_create_get_aclass_codes(ClassBuild *self,ClassName *className);
 tree        class_build_build_get_class_call(ClassBuild *self,location_t loc,ClassName *className);
+char       *class_build_create_get_aclass_codes_for_iface(ClassBuild *self,ClassName *className,char *funcName);
 
 
 #endif

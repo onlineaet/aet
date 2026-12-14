@@ -4214,7 +4214,7 @@ bool mtcs_func_use_register_for_decl (MtcsFunc *self,const_tree decl)
 
       decl = SSA_NAME_VAR (decl);
    }
-   //n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 11\n");
+  // n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 11 %p\n",decl);
 
    /* Honor volatile.  */
    if (TREE_SIDE_EFFECTS (decl))
@@ -4223,7 +4223,7 @@ bool mtcs_func_use_register_for_decl (MtcsFunc *self,const_tree decl)
    /* Honor addressability.  */
    if (TREE_ADDRESSABLE (decl))
       return false;
-   //n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 22\n");
+   //n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 22 %p\n",decl);
 
    /* RESULT_DECLs are a bit special in that they're assigned without
    regard to use_register_for_decl, but we generally only store in
@@ -4268,7 +4268,7 @@ bool mtcs_func_use_register_for_decl (MtcsFunc *self,const_tree decl)
       /* We don't set DECL_REGISTER for the function_result_decl.  */
       return false;
    }
-   //n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 44\n");
+  // n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 44 %p declmode:%d\n",decl,DECL_MODE(decl));
 
    /* Only register-like things go in registers.  */
    if (DECL_MODE (decl) == mtcsMode->modes.M_BLKmode)
@@ -4283,18 +4283,18 @@ bool mtcs_func_use_register_for_decl (MtcsFunc *self,const_tree decl)
 
    if (!target_calls_allocate_stack_slots_for_args/*!targetm.calls.allocate_stack_slots_for_args*/(mtcsMachine->calls))
       return true;
-  // n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 55\n");
+   //n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 55\n");
 
    /* If we're not interested in tracking debugging information for
    this decl, then we can certainly put it in a register.  */
    if (DECL_IGNORED_P (decl))
       return true;
    //n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 66 %d %d\n",
-        // (TREE_CODE (decl) == PARM_DECL && cfun->tail_call_marked),RECORD_OR_UNION_TYPE_P (TREE_TYPE (decl)));
+       //  (TREE_CODE (decl) == PARM_DECL && cfun->tail_call_marked),RECORD_OR_UNION_TYPE_P (TREE_TYPE (decl)));
 
    if (mtcsOptionsItem->x_optimize)
       return true;
-  // n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 77\n");
+   //n_debug("mtcsfunc.c mtcs_func_use_register_for_decl 77\n");
 
    /* Thunks force a tail call even at -O0 so we need to avoid creating a
    dangling reference in case the parameter is passed by reference.  */

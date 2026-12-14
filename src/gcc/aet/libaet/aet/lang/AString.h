@@ -38,7 +38,7 @@ public$ class$ AString{
   public$ AString(aint dfl_size);
 
 
-  public$ ~AString();
+  //public$ ~AString();
   public$ void append(const char *value);
   public$ void append(const char *val,assize len);
   public$ void append(char c);

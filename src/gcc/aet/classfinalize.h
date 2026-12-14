@@ -37,10 +37,15 @@ ClassFinalize *class_finalize_new();
 nboolean  class_finalize_have_field(ClassFinalize *self,ClassName *className);
 nboolean  class_finalize_have_define(ClassFinalize *self,ClassName *className);
 tree      class_finalize_create_finalize_decl(ClassFinalize *self,ClassName *className,tree structType);
+void      class_finalize_build_finalize_define(ClassFinalize *self,ClassName *className,NString *codes);
 tree      class_finalize_create_unref_decl(ClassFinalize *self,ClassName *className,tree structType);
-void      class_finalize_build_finalize_define(ClassFinalize *self,ClassName *className);
-nboolean  class_finalize_build_unref_define(ClassFinalize *self,location_t loc,ClassName *className);
+tree      class_finalize_create_unref_decl_for_device(ClassFinalize *self,ClassName *className,tree structType);
+void      class_finalize_build_unref_define(ClassFinalize *self,location_t loc,ClassName *className,NString *codes);
+//创建类中的unref函数
+void      class_finalize_build_unref_define_for_device(ClassFinalize *self,location_t loc,
+                  ClassName *className,NString *codes);
 nboolean  class_finalize_parser_by_specs(ClassFinalize *self,ClassName *className,struct c_declspecs *specs);
+
 
 #endif
 

@@ -129,10 +129,12 @@ static void classImplInit(ClassImpl *self)
    self->implicitlyCall=implicitly_call_new();
    self->cmpRefOpt=cmp_ref_opt_new();
    self->aetExpr=aet_expr_new();
+   self->mtcsClass=mtcs_class_new();
    self->objectMacro.count=0;
    class_access_set_objects((ClassAccess*)self->classRef,self->varCall,self->superCall,self->funcCall);
    class_access_set_objects((ClassAccess*)self->classDot,self->varCall,self->superCall,self->funcCall);
    aet_diagnostic_iface_set_callback();
+   self->compileClass.count =0;
 }
 
 static nboolean checkDefaultConstructorDefine(ClassImpl *self)
@@ -161,6 +163,27 @@ static nboolean checkFinalizeDefine(ClassImpl *self)
    return TRUE;
 }
 
+/**
+ * 在编译 源代码前备份
+ * static AClass *get_class(AObject *obj); static AClass *aclassInstance;
+ */
+static void backToken(ClassImpl *self)
+{
+   c_parser *parser=self->parser->parser;
+   int tokenCount=parser->tokens_avail;
+   int i;
+   c_token *token;
+   for(i=0;i<tokenCount;i++){
+      token=c_parser_peek_token (parser);
+      aet_utils_copy_token(token,&self->backTokens.tokens[i]);
+      c_parser_consume_token (parser);
+   }
+   self->backTokens.count = tokenCount;
+}
+
+/**
+ * 编译impl{...};中的内存
+ */
 static void class_impl_external_declaration (ClassImpl *self)
 {
    c_parser *parser=self->parser->parser;
@@ -187,7 +210,6 @@ static void class_impl_external_declaration (ClassImpl *self)
                break;
             default:
                n_debug("跳出处理关键词--- %s, %s, %d", __FILE__, __FUNCTION__, __LINE__);
-               aet_print_token(c_parser_peek_token (parser));
                goto decl_or_fndef;
          }
          break;
@@ -208,10 +230,8 @@ static void class_impl_external_declaration (ClassImpl *self)
                c_parser_error (parser, "此处不应该有分号，检查函数是否有结束符 }。  ");
                break;
             }
+
             self->implEndLoc = loc;
-            nboolean result=class_finalize_build_unref_define(self->classFinalize,loc,self->className);
-            if(result)
-               goto decl_or_fndef;
          }
       }
          break;
@@ -222,22 +242,40 @@ static void class_impl_external_declaration (ClassImpl *self)
          break;
       case CPP_CLOSE_BRACE:
       {
-         n_debug("处理CPP_CLOSE_BRACE 并检查有没有构造函数和释放函数---self->readyEnd:%d %s", self->readyEnd,self->className->sysName);
-         if(checkDefaultConstructorDefine(self) && checkFinalizeDefine(self)){
-            n_info("处理CPP_CLOSE_BRACE 00 并检查有没有构造函数和释放函数---self->readyEnd:%d %s\n", self->readyEnd,self->className->sysName);
+         n_debug("classimpl.c 处理CPP_CLOSE_BRACE sysName:%s readyEnd:%d %s", self->className->sysName,self->readyEnd);
+         NString *codes=n_string_sized_new(512);
+         location_t loc= c_parser_peek_token (parser)->location;
+         self->implBraceLoc = loc;
+         nboolean haveDefaultCtor = checkDefaultConstructorDefine(self);
+         nboolean haveDefaultFinalize = checkFinalizeDefine(self);
+         if(!haveDefaultCtor){
+            gcc_assert(self->readyEnd==0);
+            n_info("classimpl.c 加缺省构造函数 className:%s readyEnd:%d",self->className->sysName, self->readyEnd);
+            class_ctor_build_default_define_new(self->classCtor,self->className,codes);
+         }
+         if(!haveDefaultFinalize){
+            gcc_assert(self->readyEnd==0);
+            n_info("classimpl。c 加finalize函数 className:%s readyEnd:%d",self->className->sysName,self->readyEnd);
+            class_finalize_build_finalize_define(self->classFinalize,self->className,codes);
+         }
+         if(self->readyEnd ==0){
+            n_info("处理CPP_CLOSE_BRACE 00 并检查有没有构造函数和释放函数---self->readyEnd:%d %s\n",
+                  self->readyEnd,self->className->sysName);
             self->readyEnd=1;
             c_parser_consume_token (parser);
             if(c_parser_peek_token (parser)->type!=CPP_SEMICOLON)
                c_parser_error (parser, "expected 缺少分号  ");
-         }else if(!checkFinalizeDefine(self)){
-            n_info("class-impl 在class中加函数定义 00 加finalize --- className:%s readyEnd:%d",self->className->sysName,self->readyEnd);
-            class_finalize_build_finalize_define(self->classFinalize,self->className);
-            goto decl_or_fndef;
-         }else{
-            n_info("class-impl 在class中加函数定义 11 加constructor --- className:%s readyEnd:%d",self->className->sysName, self->readyEnd);
-            class_ctor_build_default_define(self->classCtor,self->className);
+
+            class_finalize_build_unref_define(self->classFinalize,loc,self->className,codes);
+            class_finalize_build_unref_define_for_device(self->classFinalize,loc,self->className,codes);
+            //printf("缺省的源代码:\n%s\n",codes->str);
+            n_string_append_printf(codes,"%s %d;\n",RID_AET_GOTO_STR,GOTO_COMPLETE_CLASS_IMPL);
+            backToken(self);
+            aet_utils_add_token_with_location(parse_in,codes->str,strlen(codes->str),loc);
+            n_string_free(codes,FALSE);
             goto decl_or_fndef;
          }
+         n_string_free(codes,TRUE);
       }
          break;
       case CPP_PLUS:
@@ -265,15 +303,15 @@ static void class_impl_translation_unit (ClassImpl *self)
    c_parser *parser=self->parser->parser;
    int testcount=0;
    do{
-      //printf("classimpl 外部声明  00 --- count:%d %s, %s, %d\n", testcount,__FILE__, __FUNCTION__, __LINE__);
+      //printf("classimpl 外部声明  00 --- count:%d n", testcount);
       class_impl_external_declaration (self);
       if(self->readyEnd==2){
          break;
       }
-      //printf("class 外部声明  11 --- count:%d %s, %s, %d\n", testcount,__FILE__, __FUNCTION__, __LINE__);
+      //printf("class 外部声明  11 --- count:%d \n", testcount);
       testcount++;
    }while (c_parser_next_token_is_not (parser, CPP_EOF));
-   // printf("外部声明结束 --- count:%d end:%d %s, %s, %d\n", testcount++,self->readyEnd,__FILE__, __FUNCTION__, __LINE__);
+    //printf("外部声明结束 --- count:%d end:%d \n", testcount++,self->readyEnd);
 }
 
 static void updateClassName(ClassImpl *self,char *sysClassName)
@@ -423,10 +461,11 @@ void class_impl_parser(ClassImpl *self)
       n_debug("编译结束后检查 final$ 变量有错误。返回。");
       return;
    }
+   //保存编译过的类
+   self->compileClass.sysName[self->compileClass.count] = n_strdup(self->className->sysName);
+   self->compileClass.count++;
    //保存实现的接口信息。
    class_mgr_save_func_check_info(class_mgr_get(),self->className);
-   //在文件尾插入块函数代码。
-   makefile_parm_insert_block_func_codes(makefile_parm_get());
 
    NString *buf=n_string_new("");
    //生成mtcs内建函数声明，如:extern void __syncthreads (); __atomic_fetch_add_fs
@@ -450,18 +489,12 @@ void class_impl_parser(ClassImpl *self)
       free(createAClassFuncCodes);
    }
 
-   //在初化代码前生成super内部函数声明static void TFirst_init_inner_super_data_2_TFirst(),初始化中调用该方法
-   char *innerFuncName = aet_utils_create_init_inner_super_func_name(self->className->sysName);
-   n_string_append_printf(buf,"\nstatic void %s();\n\n",innerFuncName);
-   //生成  void * TFirst_init_1234ergR5678_TFirst(TFirst *self)
-   char *initFuncCodes = class_init_create_init_func(self->classInit,self->className);
-   n_string_append(buf,initFuncCodes);
-   free(initFuncCodes);
-
-   //生成super需要的6个变量和两个函数
-   char *initSuperCodes = super_call_create_func_codes(self->superCall,self->className);
-   n_string_append(buf,initSuperCodes);
-   free(initSuperCodes);
+   //创建类函数表
+   char *funcTableCodes = class_init_create_func_table_codes(self->classInit,self->className);
+   if(funcTableCodes){
+      n_string_append(buf,funcTableCodes);
+      free(funcTableCodes);
+   }
 
    //生成全局静态变量
    char *staticVarCodes = var_mgr_define_class_static_var(var_mgr_get(),self->className);
@@ -475,7 +508,8 @@ void class_impl_parser(ClassImpl *self)
    }
    //创建类的类型
    n_debug("重要的初始化方法源代码 ----addInitDefine---- :\n%s\n",buf->str);
-   aet_print_token(c_parser_peek_token (parser));
+   backToken(self);
+   n_string_append_printf(buf,"%s %d\n",RID_AET_GOTO_STR,GOTO_RESTORE_TOKEN);
    aet_utils_add_token_with_force(parse_in,buf->str,buf->len,input_location,FALSE);
    n_string_free(buf,FALSE);
    tempClassName=class_name_clone(self->className);
@@ -527,7 +561,6 @@ static int getStmtCount(ClassImpl *self)
 int  class_impl_parser_super(ClassImpl *self)
 {
    int aetStmtCount=getStmtCount(self);
-   n_debug("class_impl_parser_super----11 %d %d\n",self->isConstructor,aetStmtCount);
    if(self->isConstructor && aetStmtCount<=1){
       class_ctor_parser_super(self->classCtor,self->className);
       return 1;
@@ -538,16 +571,16 @@ int  class_impl_parser_super(ClassImpl *self)
 struct c_expr  class_impl_parser_super_at_postfix_expression(ClassImpl *self,struct c_expr expr)
 {
    c_parser *parser=self->parser->parser;
-	n_debug("class_impl_parser_super_at_postfix_expression super 00 后缀表达式 RID_AET_SUPER");
-	location_t loc = c_parser_peek_token (parser)->location;
+  // n_debug("class_impl_parser_super_at_postfix_expression super 00 后缀表达式 RID_AET_SUPER");
+   location_t loc = c_parser_peek_token (parser)->location;
    tree value= super_call_parser_at_postfix_expression(self->superCall,self->className);
-	if(value!=error_mark_node){
-		n_debug("class_impl_parser_super_at_postfix_expression super 11 后缀表达式 RID_AET_SUPER ");
-		expr.value=value;
-		location_t close_loc = c_parser_peek_token (parser)->location;
-		set_c_expr_source_range (&expr, loc, close_loc);
-	}
-	return expr;
+   if(value!=error_mark_node){
+      //n_debug("class_impl_parser_super_at_postfix_expression super 11 后缀表达式 RID_AET_SUPER ");
+      expr.value=value;
+      location_t close_loc = c_parser_peek_token (parser)->location;
+      set_c_expr_source_range (&expr, loc, close_loc);
+   }
+   return expr;
 }
 
 void class_impl_nest_op (ClassImpl *self,bool add)
@@ -560,44 +593,45 @@ void class_impl_nest_op (ClassImpl *self,bool add)
    }
 }
 
+/**
+ * 函数开始
+ * haveAccessControl 源代码中是否有访问控制代码
+ */
 nboolean  class_impl_start_function(ClassImpl *self,struct c_declspecs *specs,struct c_declarator *declarator,
-                    nboolean isFuncGeneric,location_t permissionLoc,nboolean havePermission,ClassPermissionType permission)
+                    nboolean isFuncGeneric,location_t permissionLoc,
+                    nboolean haveAccessControl,ClassPermissionType permission)
 {
    ClassName *className=self->className;
    self->isConstructor=class_ctor_is(self->classCtor,declarator,className);
    self->nest=0;
    nboolean isQueryFunction=generic_query_is_function_declarator(generic_query_get(),className,declarator);
    if(isQueryFunction && !isFuncGeneric){
-	   generic_query_add_parm_to_declarator(generic_query_get(),declarator);
+      generic_query_add_parm_to_declarator(generic_query_get(),declarator);
    }
    int errInfo=0;
    ClassFunc *func=func_mgr_start_func_define(func_mgr_get(),specs,declarator,className,&errInfo);
-   n_debug("class_impl_start_function 00： 改函数定义中函数名 className:%s isCtor:%d func:%p 是不是问号泛型函数：%d isFuncGeneric:%d\n",
-		   className->sysName,self->isConstructor,func,isQueryFunction,isFuncGeneric);
+   n_debug("class_impl_start_function 00 className:%s isCtor:%d func:%p 问号泛型：%d isFuncGeneric:%d permission:%d errInfo:%d\n",
+         className->sysName,self->isConstructor,func,isQueryFunction,isFuncGeneric,permission,errInfo);
    if(func && errInfo==0){
-      if((func->permission==CLASS_PERMISSION_DEFAULT || func->permission==CLASS_PERMISSION_PROTECTED) &&
-              (permission==CLASS_PERMISSION_DEFAULT || permission==CLASS_PERMISSION_PROTECTED))
-          return TRUE;
       if(func->permission!=permission && permission!=CLASS_PERMISSION_DEFAULT
             && aet_utils_valid_tree(func->fieldDecl)){
           warning_at(permissionLoc,0,"在类实现中函数%qs的访问控制方法与类声明中的不一致。%d %d",
                 func->orgiName,func->permission,permission);
-          return TRUE;
       }
    }
    return (func && errInfo==0);
 }
 
-void   class_impl_end_function(ClassImpl *self,nboolean canChangeFuncName)
+void   class_impl_ready_function_define(ClassImpl *self,nboolean canChangeFuncName)
 {
    ClassName *className=self->className;
-   n_debug("class_impl_end_function 如果是构造函数加入"
-         "super关键字 %s %p canChangeFuncName:%d isCtor:%d %s, %s, %d\n", className->sysName,
-		  current_function_decl,canChangeFuncName,self->isConstructor,__FILE__, __FUNCTION__, __LINE__);
+   gcc_assert(className);
+   n_debug("class_impl_ready_function_define 如果是构造函数加入 super关键字 %s %p canChangeFuncName:%d isCtor:%d\n",
+         className->sysName,current_function_decl,canChangeFuncName,self->isConstructor);
    if(canChangeFuncName)
-	  func_mgr_end_func_define(func_mgr_get(),current_function_decl,className);
+      func_mgr_ready_func_define(func_mgr_get(),current_function_decl,className);
    if(self->isConstructor){
-	  class_ctor_add_super_keyword(self->classCtor,className);
+      class_ctor_add_super_keyword(self->classCtor,className);
    }
 }
 
@@ -681,13 +715,13 @@ struct c_expr class_impl_process_expression(ClassImpl *self,struct c_expr expr,l
 fun_entry:
    if(fun){
       FuncAndVarMsg msg=func_call_get_process_express_method(self->funcCall,id,className);
-      n_debug("class_impl_process_expression 00 找函数 %s className:%s re:%d",
-            IDENTIFIER_POINTER(id),className==NULL?"NULL":className->sysName,msg);
+      //n_debug("class_impl_process_expression 00 找函数 %s className:%s re:%d",
+            //IDENTIFIER_POINTER(id),className==NULL?"NULL":className->sysName,msg);
       if(msg==ID_IS_CONSTRUCTOR){
          error_at(loc,"构造函数%qs只能通过new或super调用。",IDENTIFIER_POINTER(id));
       }else if(msg==ISAET_FIND_FUNC){
-         n_debug("class_impl_process_expression 11 找到类函数 -----------className:%s funcName:%s\n",
-               className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id));
+         //n_debug("class_impl_process_expression 11 找到类函数 -----------className:%s funcName:%s\n",
+               //className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id));
          *action=2;
          tree  result=func_call_create_temp_func(self->funcCall,className, id);//在这里已向函数加入参数self
          source_range tok_range = c_parser_peek_token (parser)->get_range ();
@@ -698,13 +732,13 @@ fun_entry:
          set_c_expr_source_range (&expr, tok_range);
          //调用核函数，有启动参数
          if(lanuchList){
-            n_debug("class_impl_process_expression 11aa 启动的核函数 -----------className:%s funcName:%s expr.value:%p\n",
-                  className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id),expr.value);
+            //n_debug("class_impl_process_expression 11aa 启动的核函数 -----------className:%s funcName:%s expr.value:%p\n",
+                  //className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id),expr.value);
             mtcs_lanuch_add_func_and_lanch_params(mtcs_parser_get()->mtcsLanuch,loc,expr.value,lanuchList);
          }
       }else if(msg==ISAET_FIND_STATIC_FUNC){
-         n_debug("class_impl_process_expression 22 找到类静态函数 -----------className:%s funcName:%s",
-         className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id));
+         //n_debug("class_impl_process_expression 22 找到类静态函数 -----------className:%s funcName:%s",
+         //className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id));
          *action=2;
          if(className==NULL){
             n_error("class_impl_process_expression 不可出现的错误：报告此错误。");
@@ -720,26 +754,26 @@ fun_entry:
             mtcs_lanuch_add_func_and_lanch_params(mtcs_parser_get()->mtcsLanuch,loc,expr.value,lanuchList);
          }
       }else if(msg==ID_NOT_FIND){
-         n_info("class_impl_process_expression 33 找不到，试一下是不是函数指针 %s",IDENTIFIER_POINTER(id));
+         //n_info("class_impl_process_expression 33 找不到，试一下是不是函数指针 %s",IDENTIFIER_POINTER(id));
          char *belongClass=NULL;
          tree var= var_mgr_find_func_pointer(var_mgr_get(), className,id,&belongClass);
          if(var && var!=NULL_TREE && var!=error_mark_node){
-            n_info("class_impl_process_expression 44 找到函数指针在类:%s %s",IDENTIFIER_POINTER(id),belongClass);
+            //n_info("class_impl_process_expression 44 找到函数指针在类:%s %s",IDENTIFIER_POINTER(id),belongClass);
             *action=1;
             var_call_add_deref(self->varCall,id,className);
             n_free(belongClass);
          }else{
-            n_info("class_impl_process_expression 55 找不到，可能定义在调用代码之后 %s",IDENTIFIER_POINTER(id));
+            //n_info("class_impl_process_expression 55 找不到，可能定义在调用代码之后 %s",IDENTIFIER_POINTER(id));
             //如果不在aet返回由c-parsr.cc的c_parser_postfix_expression处理。
             tree value=implicitly_call_call(self->implicitlyCall,loc,id);
             if(aet_utils_valid_tree(value)){
-               n_info("class_impl_process_expression 66 在aet中调用了implicitly函数，生成新的函数名 %s",IDENTIFIER_POINTER(DECL_NAME(value)));
+               //n_info("class_impl_process_expression 66 在aet中调用了implicitly函数，生成新的函数名 %s",IDENTIFIER_POINTER(DECL_NAME(value)));
                *action=3;
                expr.value=value;
                //调用核函数，有启动参数
                if(lanuchList){
-                  n_debug("class_impl_process_expression 11bb 启动的核函数 -----------className:%s funcName:%s expr.value:%p\n",
-                        className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id),expr.value);
+                  //n_debug("class_impl_process_expression 11bb 启动的核函数 -----------className:%s funcName:%s expr.value:%p\n",
+                        //className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id),expr.value);
                   mtcs_lanuch_add_func_and_lanch_params(mtcs_parser_get()->mtcsLanuch,loc,expr.value,lanuchList);
                }
             }
@@ -759,16 +793,16 @@ fun_entry:
          }
       }
       FuncAndVarMsg msg=var_call_get_process_var_method(self->varCall,loc,id,className);
-      n_debug("class_impl_process_expression 77 找变量 %s className:%s FuncAndVarMsg:%d",
-      IDENTIFIER_POINTER(id),className==NULL?"NULL":className->sysName,msg);
+      //n_debug("class_impl_process_expression 77 找变量 %s className:%s FuncAndVarMsg:%d",
+               //IDENTIFIER_POINTER(id),className==NULL?"NULL":className->sysName,msg);
       if(msg==ISAET_FIND_VAL){
          *action=1;
          var_call_add_deref(self->varCall,id,className);
       }else if(msg==ISAET_FIND_STATIC_VAL){
          VarEntity *var=var_mgr_get_static_entity_by_recursion(var_mgr_get(),className,id);
          if(var!=NULL){
-            n_debug("class_impl_process_expression 88 找变量 %s className:%s FuncAndVarMsg:%d",
-            IDENTIFIER_POINTER(id),className==NULL?"NULL":className->sysName,msg);
+            //n_debug("class_impl_process_expression 88 找变量 %s className:%s FuncAndVarMsg:%d",
+            //IDENTIFIER_POINTER(id),className==NULL?"NULL":className->sysName,msg);
             *action=2;
             source_range tok_range = c_parser_peek_token (parser)->get_range ();
             expr.value =var_entity_get_tree(var);
@@ -776,7 +810,7 @@ fun_entry:
          }
       }else if(msg==ID_NOT_FIND){
          nboolean exists=func_mgr_static_func_exits_by_recursion( func_mgr_get(),className,id);
-         n_debug("classimpl.c 变量找不到，是不是静态函数指针赋值。99 exists:%d\n",exists);
+         //n_debug("classimpl.c 变量找不到，是不是静态函数指针赋值。99 exists:%d\n",exists);
          /*支持在aet中与这些的方式给函数指针var赋值，strHashFunc是类中的静态函数声明。
          * AHashFunc var=strHashFunc;
          */
@@ -785,28 +819,27 @@ fun_entry:
             *action=2;
          }else{
             //是不是com.ARandom 模式
-            n_debug("classimpl.c 变量找不到，是不是静态函数指针赋值。是不是com.ARandom 模式 100 exists:%d\n",exists);
+            //n_debug("classimpl.c 变量找不到，是不是静态函数指针赋值。是不是com.ARandom 模式 100 exists:%d\n",exists);
             if(c_parser_peek_token(parser)->type==CPP_DOT){
                nboolean ok= parser_help_parser_right_package_dot_class(IDENTIFIER_POINTER(id));
                if(ok){
-                  aet_print_token(c_parser_peek_token (parser));
                   *action=4;
                }
             }else{
                //在classparser中找静态变量
                nboolean parseing = class_parser_is_parsering(class_parser_get());
-               n_debug("classimpl.c 变量找不到，是不是静态函数指针赋值。101 %s exists:%d parseing:%d\n",
-                     IDENTIFIER_POINTER(id),exists,parseing);
+               //n_debug("classimpl.c 变量找不到，是不是静态函数指针赋值。101 %s exists:%d parseing:%d\n",
+                     //IDENTIFIER_POINTER(id),exists,parseing);
                if(parseing){
                   //判断是不是静态变量
                   ClassName  *className=class_parser_get_class_name(class_parser_get());
                   FuncAndVarMsg msg=var_call_find_var(self->varCall,id,className);
-                  n_debug("classimpl.c 变量找不到，是不是静态函数指针赋值。102 %s msg:%d \n",IDENTIFIER_POINTER(id),msg);
+                  //n_debug("classimpl.c 变量找不到，是不是静态函数指针赋值。102 %s msg:%d \n",IDENTIFIER_POINTER(id),msg);
                   if(msg==ISAET_FIND_STATIC_VAL){
-                     n_debug("classimpl.c 如果 静态变量的值是一个常数，替换成常数\n");
+                      //n_debug("classimpl.c 如果 静态变量的值是一个常数，替换成常数\n");
                       tree value = var_mgr_get_static_const_init(var_mgr_get(),className,id);
                       if(value){
-                         n_debug("classimpl.c 如果静态变量的值是一个常数，替换成常数 11\n");
+                         //n_debug("classimpl.c 如果静态变量的值是一个常数，替换成常数 11\n");
                          expr.value=value;
                          *action = 2;
                       }
@@ -846,12 +879,12 @@ GenericModel *class_impl_get_func_generic_model(ClassImpl *self,tree id)
    n_debug("class_impl_check_func_generic_define 00 找函数 %s className:%s re:%d",
          IDENTIFIER_POINTER(id),className==NULL?"NULL":className->sysName,msg);
    if(msg!=ISAET_FIND_FUNC)
-	   return NULL;
+      return NULL;
    n_debug("class_impl_check_func_generic_define 11 创建 -----------className:%s funcName:%s",
-			   className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id));
+            className==NULL?"NULL":className->sysName,IDENTIFIER_POINTER(id));
    GenericModel *funcgen= generic_model_new(TRUE,GEN_FROM_CLASS_IMPL);
    if(!generic_impl_check_func_at_call(generic_impl_get(), IDENTIFIER_POINTER(id),funcgen)){
-	   return NULL;
+      return NULL;
    }
    return funcgen;
 }
@@ -879,30 +912,12 @@ static CreateClassMethod getCreateObjectMethod(tree func)
    return method;
 }
 
-/**
- * 是不是内部函数
- * 比如,初始化方法 #define AET_INIT_GLOBAL_METHOD_STRING      "init_1234ergR5678"
- */
-static nboolean isInnerFunction(char *funcName)
-{
-   char *sysName=aet_utils_get_sys_name_from_init_method(funcName);
-   if(sysName!=NULL){
-      n_debug("这是一个AET初始化的方法，不需要检查参数 %s",funcName);
-      return TRUE;
-   }
-   sysName=generic_util_sys_name_from_block_func(funcName);
-   if(sysName!=NULL){
-      n_debug("这是一个AET泛型块的内部函数，不需要检查参数 %s",funcName);
-      return TRUE;
-   }
-   return FALSE;
-}
 
 /**
  * 找出最终选择的class或接口方法
  */
 struct c_expr class_impl_replace_func_id(ClassImpl *self,struct c_expr expr,vec<tree, va_gc> *exprlist,
-		vec<tree, va_gc> *origtypes,vec<location_t> arg_loc,location_t expr_loc,SelectFunc *selectFunc)
+      vec<tree, va_gc> *origtypes,vec<location_t> arg_loc,location_t expr_loc,SelectFunc *selectFunc)
 {
    selectFunc->sucessed=0;
    selectFunc->sysName=NULL;
@@ -929,8 +944,8 @@ struct c_expr class_impl_replace_func_id(ClassImpl *self,struct c_expr expr,vec<
       }
       fName=IDENTIFIER_POINTER(id);
    }
-   n_debug("class_impl_replace_func_id 33 fName:%s returnType:%s func:%p exprlist:%p",
-         fName,get_tree_code_name(TREE_CODE (returnType)),func,exprlist);
+  // n_debug("class_impl_replace_func_id 33 fName:%s returnType:%s func:%p exprlist:%p",
+         //fName,get_tree_code_name(TREE_CODE (returnType)),func,exprlist);
    tree last=NULL_TREE;
    FuncPointerError *errors =NULL;
    //对于构造函数的调用一定是指针引用
@@ -939,13 +954,14 @@ struct c_expr class_impl_replace_func_id(ClassImpl *self,struct c_expr expr,vec<
       tree field=TREE_OPERAND(func,1);
       //tree id=DECL_NAME (field);
       char *funName=n_strdup(IDENTIFIER_POINTER(DECL_NAME (field)));
-      n_debug("class_impl_replace_func_id 44 这是newnew 调用的构造函数--不一定?----funcName:%s 当前函数：%s 参数个数:%d",
-      funName,IDENTIFIER_POINTER(DECL_NAME(current_function_decl)),vec_safe_length (exprlist));
+      //n_debug("class_impl_replace_func_id 44 这是newnew 调用的构造函数--不一定?----funcName:%s 当前函数：%s 参数个数:%d",
+            //funName,IDENTIFIER_POINTER(DECL_NAME(current_function_decl)),vec_safe_length (exprlist));
       CreateClassMethod createMethod=class_util_get_create_method((*exprlist)[0]);
       last=class_ctor_select(self->classCtor,func,exprlist,origtypes,arg_loc,expr_loc,selectFunc);
-      n_debug("class_impl_replace_func_id -44 %s createMethod:%d",get_tree_code_name(TREE_CODE (last)),createMethod);
-      if(createMethod==CREATE_OBJECT_METHOD_STACK ||
-            createMethod==CREATE_OBJECT_METHOD_HEAP || createMethod==CREATE_OBJECT_METHOD_FIELD_STACK){
+      //n_debug("class_impl_replace_func_id -44 %s createMethod:%d",get_tree_code_name(TREE_CODE (last)),createMethod);
+      if(createMethod==CREATE_OBJECT_METHOD_STACK
+            || createMethod==CREATE_OBJECT_METHOD_HEAP
+            || createMethod==CREATE_OBJECT_METHOD_FIELD_STACK){
          new_object_finish(new_object_get(),createMethod,func);
       }else{
          CreateClassMethod method=getCreateObjectMethod(func);
@@ -1033,7 +1049,7 @@ label_1:
       last=func_call_super_select(self->funcCall,func,exprlist,origtypes,arg_loc,expr_loc,&errors,selectFunc);
       class_cast_parm_convert_from_deref(self->classCast,last,exprlist);
       if(aet_utils_valid_tree(last)){
-         last=super_call_replace_super_call(self->superCall,expr_loc,last,selectFunc->classFunc);
+         last=super_call_replace_super_call(self->superCall,expr_loc,exprlist,selectFunc->classFunc);
       }else{
          ClassName *parent = class_mgr_get_parent(class_mgr_get(),self->className);
          char currentClassName[256];
@@ -1082,7 +1098,7 @@ label_1:
             selectFunc->implicitlyFunc=TRUE;//是一个隐藏函数
          }else{
             nboolean builtin=implicitly_call_is_builtin(self->implicitlyCall,func);
-            if(!self->parser->isAet || (builtin && funcName[0]=='_') || isInnerFunction(funcName)){
+            if(!self->parser->isAet || (builtin && funcName[0]=='_')){
                //如果是一个builtin函数，并且函数第一个字符是'_'，不检查
                n_info("class_impl_replace_func_id 99xx 不处理的函数 由implicilty处理，funcName:%s %s",funcName,in_fnames[0]);
             }else{
@@ -1102,9 +1118,9 @@ label_1:
    }
 
    if(aet_utils_valid_tree(last)){
-      n_debug("class_impl_replace_func_id 100 expr.value 被改变了 id:%s func:%s %p name:%s implicitlyFunc:%d",
-            fName,get_tree_code_name(TREE_CODE (func)),func,selectFunc->classFunc->mangleFunName,
-            selectFunc->implicitlyFunc);
+//      n_debug("class_impl_replace_func_id 100 expr.value 被改变了 id:%s func:%s %p name:%s implicitlyFunc:%d",
+//            fName,get_tree_code_name(TREE_CODE (func)),func,selectFunc->classFunc->mangleFunName,
+//            selectFunc->implicitlyFunc);
       void *gen=c_aet_get_func_generics_model(last);
       //ogriGen！=NULL说明是泛型函数，泛型类型是orgiGen,如果last没有泛型类型，则用func的泛型类型设给last
       void *ogriGen=c_aet_get_func_generics_model(func);
@@ -1349,7 +1365,6 @@ void class_impl_build_class_dot (ClassImpl *self, location_t loc,struct c_expr *
             }else{
                n_info("通过%s名，找到了函数,在这里不能判断是不是参数。",IDENTIFIER_POINTER(component));
                //如果是TFist.copy<<<...>>>()
-               aet_print_token(c_parser_peek_token (parser));
                c_token *token = c_parser_peek_token (parser);
                nboolean createFunc=FALSE;
                if(token->type==CPP_LSHIFT){
@@ -1403,15 +1418,15 @@ void   class_impl_compile_over(ClassImpl *self)
       }
       implicitly_call_link(self->implicitlyCall);//链接隐藏调用
       cmp_ref_opt_opt(self->cmpRefOpt);//把调用self->xxx 转成函数调用
-	   access_controls_check(access_controls_get());
-	   makefile_parm_append_d_file(makefile_parm_get());
-	   generic_parser_register_fwg(generic_parser_get());
-	   func_pointer_optimize(func_pointer_get());
-	   nuint64 diff=(self->compileTime.end-self->compileTime.start);//毫秒
-	   if(diff>1000){
-	      n_warning("生成语法树所花时间：%s %llu\n",in_fnames[0],diff);
-	   }
-	}
+      access_controls_check(access_controls_get());
+      makefile_parm_append_d_file(makefile_parm_get());
+      generic_parser_register_fwg(generic_parser_get());
+      func_pointer_optimize(func_pointer_get());
+      nuint64 diff=(self->compileTime.end-self->compileTime.start);//毫秒
+      if(diff>1000){
+         n_warning("生成语法树所花时间：%s %llu\n",in_fnames[0],diff);
+      }
+   }
    mtcs_parser_ast_end(mtcs_parser_get());
    n_log_enter_end();
 }
@@ -1423,11 +1438,11 @@ void   class_impl_compile_over(ClassImpl *self)
  *  TREE_STATIC (decl) = 1;
     TREE_READONLY (decl) = 0;
     DECL_ARTIFICIAL (decl) = 0;
-	DECL_CONTEXT(decl)=NULL_TREE;
+   DECL_CONTEXT(decl)=NULL_TREE;
     DECL_EXTERNAL(decl)=0;
-	TREE_PUBLIC(decl)=0;
-	DECL_READ_P (decl) = 1;
-	TREE_USED (decl)=1;
+   TREE_PUBLIC(decl)=0;
+   DECL_READ_P (decl) = 1;
+   TREE_USED (decl)=1;
     DECL_PRESERVE_P (decl) = 1;
     特别是DECL_PRESERVE_P=1很重要，参考自c-attribs.c handle_used_attribute
     创建的变量不能是指针。形如:static  __attribute__((used))  char *tyx="asss";
@@ -1470,12 +1485,12 @@ static tree createStaticVar(ClassImpl *self, char *varName,char *codes)
 
 static tree findOBJECTVarDecl(ClassImpl *self,char *name)
 {
-	int i;
-	for(i=0;i<self->objectMacro.count;i++){
-		if(strcmp(self->objectMacro.names[i],name)==0)
-			return self->objectMacro.varDecles[i];
-	}
-	return NULL_TREE;
+   int i;
+   for(i=0;i<self->objectMacro.count;i++){
+      if(strcmp(self->objectMacro.names[i],name)==0)
+         return self->objectMacro.varDecles[i];
+   }
+   return NULL_TREE;
 }
 
 /**
@@ -1682,7 +1697,7 @@ tree  class_impl_build_deref(ClassImpl *self,location_t loc,location_t component
 {
    tree result=class_ref_build_deref(self->classRef,loc,component_loc,component,exprValue);
    if(AET_LANG_FLAG_4(result)==1){
-      n_debug("调用构造函数了---- %s\n",IDENTIFIER_POINTER(component));
+      //n_debug("调用构造函数了---- %s\n",IDENTIFIER_POINTER(component));
       class_ctor_set_tag_for_self_and_super_call(self->classCtor,result);
    }
    return result;
@@ -1720,15 +1735,12 @@ tree  class_impl_record_mtcs_call(ClassImpl *self,location_t loc,tree earlyFuncD
 {
    //n_debug("class_impl_record_mtcs_call 00 refObjectMethod:%d %p\n",refObjectMethod,classFunc);
    //classFunc == NULL说明是一个隐藏调用
-   if(classFunc==NULL){
-      if(mtcs_parser_is_compiling(mtcs_parser_get())){
-         n_debug("在核函数或设备函数中调用主机函数\n");
-      }
+   if(classFunc==NULL)
       return call;
-   }
+
    if(refObjectMethod!=1){
       aet_print_tree_skip_debug(call);
-      error_at(loc,"不是对象的方法 %qD\n",earlyFuncDeclOrRef);
+      error_at(loc,"不是对象方法 %qD\n",earlyFuncDeclOrRef);
       return NULL_TREE;
    }
    if(class_func_is_kernel(classFunc)){
@@ -1763,7 +1775,8 @@ tree  class_impl_record_mtcs_call(ClassImpl *self,location_t loc,tree earlyFuncD
                                  IDENTIFIER_POINTER(DECL_NAME(current_function_decl)));
       if(!class_func_is_host(classFunc) && (currentFunc==NULL ||
             (!class_func_is_kernel(currentFunc) && !class_func_is_device(currentFunc)))){
-         error_at(loc,"只能在核函数中调用设备函数%qE",earlyFuncDeclOrRef);
+         error_at(class_func_is_finalized(classFunc)?DECL_SOURCE_LOCATION(classFunc->fieldDecl):loc,
+                          "只能在核函数或设备函数中调用设备函数%qs。",classFunc->orgiName);
          return call;
       }
       if(class_func_is_host(classFunc)){
@@ -1777,6 +1790,7 @@ tree  class_impl_record_mtcs_call(ClassImpl *self,location_t loc,tree earlyFuncD
             ClassFunc    *divide = func_mgr_get_divide(func_mgr_get(),classFunc);
             tree fn= CALL_EXPR_FN (call);
             if(TREE_CODE(fn)==COMPONENT_REF){
+                 printf("在这里替换为divide函数\n");
                  tree field=TREE_OPERAND(fn,1);
                  TREE_OPERAND(fn,1)=divide->fieldDecl;
             }
@@ -1785,12 +1799,31 @@ tree  class_impl_record_mtcs_call(ClassImpl *self,location_t loc,tree earlyFuncD
    }else{
       //不是kernel也不是device如果有启动参数，说明是错误的。
       if(mtcs_lanuch_exists_earlycall(mtcs_parser_get()->mtcsLanuch,earlyFuncDeclOrRef)){
+         aet_print_tree_skip_debug(earlyFuncDeclOrRef);
          error_at(loc,"主机函数不能使用核函数的启动参数%qE",earlyFuncDeclOrRef);
-         aet_print_tree(earlyFuncDeclOrRef);
          return call;
       }else{
+         //处理编译核函数或设备函数中
          if(mtcs_parser_is_compiling(mtcs_parser_get())){
-            error_at(loc,"在核函数或设备函数中调用主机函数%qE",call);
+//           printf("classimpl.c is ---- %s %d %d %d %s\n",classFunc->orgiName,class_func_is_device(classFunc)
+//                 ,class_func_is_host(classFunc),class_func_is_init_method(classFunc),
+//                 IDENTIFIER_POINTER(DECL_NAME(current_function_decl)));
+           //判断是不是在类初始化函数中，如果是返回不变
+           ClassFunc    *currentFunc = func_mgr_get_static_func(func_mgr_get(),current_function_decl);
+           if(currentFunc && class_func_is_init_method(currentFunc)){
+              printf("在初始化函数中调用父类的初始化方法。---%s\n",currentFunc->orgiName);
+              return call;
+           }
+           tree replace = mtcs_class_call_replace(self->mtcsClass,loc,call,classFunc);
+           if(!replace){
+              error_at(loc,"不能在核或设备函数中调用主机函数。");
+              //c_parser_skip_until_found (self->parser->parser, CPP_CLOSE_BRACE, NULL);
+
+              //aet_parser_c_parser_skip_to_closing_brace(self->parser);
+              //printf("toke is ----\n");
+              //aet_print_token(c_parser_peek_token (self->parser->parser));
+           }else
+              call = replace;
          }
       }
    }
@@ -1801,7 +1834,6 @@ GenericModel   *class_impl_get_func_generic_mode(ClassImpl *self)
 {
    return self->currentFuncModel;
 }
-
 
 /* Return attribute "arg spec" corresponding to an array/VLA parameter
    described by PARM, concatenated onto attributes ATTRS.
@@ -2015,6 +2047,31 @@ ClassImpl *class_impl_get()
       classImplInit(singleton);
    }
    return singleton;
+}
+
+void   class_impl_restore_token(ClassImpl *self)
+{
+   c_parser *parser=self->parser->parser;
+   if(self->backTokens.count==0)
+      return;
+   int tokenCount=parser->tokens_avail;
+   int i;
+   for(i=0;i<self->backTokens.count;i++)
+      aet_utils_copy_token(&self->backTokens.tokens[i],&parser->tokens[i+tokenCount]);
+   parser->tokens_avail=tokenCount+self->backTokens.count;
+   self->backTokens.count = 0;
+}
+
+void class_impl_complete_class_impl(ClassImpl *self)
+{
+   NString *codes=n_string_new("");
+   class_init_create_static_init_func_define(self->classInit,self->className,codes);
+   class_init_create_static_init_func_define_for_device(self->classInit,self->className,codes);
+   //printf("完成静态初始化的源代码:\n%s\n",codes->str);
+   n_string_append_printf(codes,"%s %d;\n",RID_AET_GOTO_STR,GOTO_RESTORE_TOKEN);
+   backToken(self);
+   aet_utils_add_token_with_location(parse_in,codes->str,strlen(codes->str),self->implBraceLoc);
+   n_string_free(codes,FALSE);
 }
 
 

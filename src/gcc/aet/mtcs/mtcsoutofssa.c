@@ -1015,30 +1015,27 @@ static void remove_ssa_form (MtcsOutofSsa *self,bool perform_ter, struct ssaexpa
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsSsaCoalesce *mtcsSsaCoalesce = mtcs_target_get_ssa_coalesce(mtcsTarget);
+   MtcsSsaTer *mtcsSsaTer = mtcs_target_get_ssa_ter(mtcsTarget);
 
    bitmap values = NULL;
    var_map map;
-
    for_all_parms(self,create_default_def, NULL);
    map = init_var_map (num_ssa_names);
    //fprintf(stderr,"mtvcsoutofssa.c remove_ssa_form---cfun:%p num_ssa_names:%d\n",cfun,num_ssa_names);
    mtcs_ssa_coalesce_coalesce_ssa_name/*!coalesce_ssa_name*/(mtcsSsaCoalesce,map);
-
    /* Return to viewing the variable list as just all reference variables after
    coalescing has been performed.  */
    partition_view_normal (map);
-
    if (dump_file && (dump_flags & TDF_DETAILS)){
       fprintf (dump_file, "After Coalescing:\n");
       dump_var_map (dump_file, map);
    }
 
    if (perform_ter){
-      values = find_replaceable_exprs (map);
+      values = mtcs_ssa_ter_find_replaceable_exprs/*!find_replaceable_exprs*/(mtcsSsaTer,(void *)map);
       if (values && dump_file && (dump_flags & TDF_DETAILS))
          dump_replaceable_exprs (dump_file, values);
    }
-
    rewrite_trees (map);
 
    sa->map = map;
@@ -1295,6 +1292,19 @@ void mtcs_outof_ssa_finish_out_of_ssa (MtcsOutofSsa *self,struct ssaexpand *sa)
    memset (sa, 0, sizeof *sa);
 }
 
+static void testprint(struct ssaexpand *sa)
+{
+   int i;
+   for (i = 0; i < sa->map->num_partitions; i++){
+       if (bitmap_bit_p (sa->partitions_for_parm_default_defs, i))
+           continue;
+       tree var = partition_to_var (sa->map, i);
+       n_debug("testprint 00 i:%d var:%p %p\n",i,var,SSA_NAME_VAR(var));
+       aet_print_tree(var);
+       aet_print_tree(SSA_NAME_VAR(var));
+   }
+}
+
 /* Take the current function out of SSA form, translating PHIs as described in
    R. Morgan, ``Building an Optimizing Compiler'',
    Butterworth-Heinemann, Boston, MA, 1998. pp 176-186.  */
@@ -1318,9 +1328,9 @@ unsigned int mtcs_outof_ssa_rewrite_out_of_ssa (MtcsOutofSsa *self,struct ssaexp
 
    if (dump_file && (dump_flags & TDF_DETAILS))
       gimple_dump_cfg (dump_file, dump_flags & ~TDF_DETAILS);
-
+   //testprint(sa);
    remove_ssa_form(self,flag_tree_ter, sa);
-
+   testprint(sa);
    return 0;
 }
 

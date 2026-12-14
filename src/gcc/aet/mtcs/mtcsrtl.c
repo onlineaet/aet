@@ -1948,8 +1948,7 @@ rtx mtcs_rtl_gen_lowpart_common (MtcsRTL *self,machine_mode mode, rtx x)
 
   poly_uint64 msize =mtcs_mode_get_size_poly/*!GET_MODE_SIZE*/(mtcsMode,mode);
   machine_mode innermode;
-  n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 00 mode:%d x:%p\n",mode,x);
-  mtcs_print_rtl(stderr,x);
+ // n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 00 mode:%d x:%p\n",mode,x);
 
   /* Unfortunately, this routine doesn't take a parameter for the mode of X,
      so we have to make one up.  Yuk.  */
@@ -1960,7 +1959,7 @@ rtx mtcs_rtl_gen_lowpart_common (MtcsRTL *self,machine_mode mode, rtx x)
     innermode = mtcs_mode_int_mode_for_size (mtcsMode,HOST_BITS_PER_DOUBLE_INT, 0).require ();
 
   gcc_assert (innermode != VOIDmode && innermode != mtcsMode->modes.M_BLKmode);
-  n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 11 innermode:%d x:%p %s\n",innermode,x,GET_RTX_NAME(GET_CODE (x)));
+  //n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 11 innermode:%d x:%p %s\n",innermode,x,GET_RTX_NAME(GET_CODE (x)));
 
   if (innermode == mode)
     return x;
@@ -1971,14 +1970,10 @@ rtx mtcs_rtl_gen_lowpart_common (MtcsRTL *self,machine_mode mode, rtx x)
     return 0;
 
   if (mtcs_mode_is_scalar_float_p/*!SCALAR_FLOAT_MODE_P*/ (mtcsMode,mode)){
-     n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 11aa innermode:%d x:%p %s\n",innermode,x,GET_RTX_NAME(GET_CODE (x)));
-
       /* Don't allow paradoxical FLOAT_MODE subregs.  */
       if (maybe_gt (msize, xsize))
           return 0;
   }else{
-     n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 11bb innermode:%d x:%p %s\n",innermode,x,GET_RTX_NAME(GET_CODE (x)));
-
       /* MODE must occupy no more of the underlying registers than X.  */
       poly_uint64 regsize = mtcs_mode_get_regmode_natural_size/*!REGMODE_NATURAL_SIZE*/ (mtcsMode,innermode);
       unsigned int mregs, xregs;
@@ -1998,8 +1993,8 @@ rtx mtcs_rtl_gen_lowpart_common (MtcsRTL *self,machine_mode mode, rtx x)
      recursively.
 
      This case is used mostly by combine and cse.  */
-     n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 22 innermode:%d x:%p %s %d %d\n",
-           innermode,x,GET_RTX_NAME(GET_CODE (x)),from_mode,int_mode);
+    // n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 22 innermode:%d x:%p %s %d %d\n",
+         //  innermode,x,GET_RTX_NAME(GET_CODE (x)),from_mode,int_mode);
 
       if (from_mode == int_mode)
           return XEXP (x, 0);
@@ -2011,8 +2006,8 @@ rtx mtcs_rtl_gen_lowpart_common (MtcsRTL *self,machine_mode mode, rtx x)
        || GET_CODE (x) == CONCAT || GET_CODE (x) == CONST_VECTOR
        || CONST_DOUBLE_AS_FLOAT_P (x) || CONST_SCALAR_INT_P (x)
        || CONST_POLY_INT_P (x)){
-     n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 33 x:%p %s mode:%d innermode:%d\n",
-           x,GET_RTX_NAME(GET_CODE (x)),mode,innermode);
+    // n_debug("mtcsrtl.c mtcs_rtl_gen_lowpart_common 33 x:%p %s mode:%d innermode:%d\n",
+           //x,GET_RTX_NAME(GET_CODE (x)),mode,innermode);
     return mtcs_simplify_rtx_lowpart_subreg(mtcsSimplifyRtx,mode, x, innermode);//替换用mtcs_simplify_rtx_lowpart_subreg
   }
   /* Otherwise, we can't do this.  */
@@ -2506,7 +2501,7 @@ void mtcs_rtl_set_mem_alias_set (MtcsRTL *self,rtx mem, alias_set_type set)
                   set, mtcs_rtl_get_mem_alias/*!MEM_ALIAS_SET*/(self,mem)));
    mem_attrs attrs (*mtcs_rtl_get_mem_attrs (self,mem));
    attrs.alias = set;
-   set_mem_attrs (self,mem, &attrs);
+   set_mem_attrs(self,mem, &attrs);
 }
 
 /* Set the alignment of MEM to ALIGN bits.  */
@@ -2515,7 +2510,7 @@ void mtcs_rtl_set_mem_align (MtcsRTL *self,rtx mem, unsigned int align)
 {
   mem_attrs attrs (*mtcs_rtl_get_mem_attrs (self,mem));
   attrs.align = align;
-  set_mem_attrs (self,mem, &attrs);
+  set_mem_attrs(self,mem, &attrs);
 }
 
 /* Identify REG as a probable pointer register and show its alignment
@@ -2575,7 +2570,6 @@ void mtcs_rtl_set_mem_attributes_minus_bitpos(MtcsRTL *self,rtx ref, tree t, int
    info.  Callers should not set DECL_RTL until after the call to
    set_mem_attributes.  */
    gcc_assert (!DECL_P (t) || ref != DECL_RTL_IF_SET (t));
-
    /* Get the alias set from the expression or type (perhaps using a
    front-end routine) and use it.  */
    attrs.alias = mtcs_alias_get_alias_set/*!get_alias_set*/(mtcsAlias,t);
@@ -3943,6 +3937,118 @@ rtx mtcs_rtl_gen_reg_rtx_offset (MtcsRTL *self,rtx reg, machine_mode mode, int o
    return new_rtx;
 }
 
+/* Return a memory reference like MEMREF, but with its mode widened to
+   MODE and offset by OFFSET.  This would be used by targets that e.g.
+   cannot issue QImode memory operations and have to use SImode memory
+   operations plus masking logic.  */
+//原型 widen_memory_access emit-rtl.h emit-rtl.cc
+rtx mtcs_rtl_widen_memory_access (MtcsRTL *self,rtx memref, machine_mode mode, poly_int64 offset)
+{
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsEmit *mtcsEmit=mtcs_target_get_emit(mtcsTarget);
+   MtcsTree *mtcsTree=mtcs_target_get_tree(mtcsTarget);
 
+   rtx new_rtx = mtcs_rtl_adjust_address_1/*!adjust_address_1*/(self,memref, mode, offset, 1, 1, 0, 0);
+   poly_uint64 size = mtcs_mode_get_size/*!GET_MODE_SIZE*/(mtcsMode,mode);
 
+   /* If there are no changes, just return the original memory reference.  */
+   if (new_rtx == memref)
+      return new_rtx;
 
+   mem_attrs attrs (*mtcs_rtl_get_mem_attrs/*!get_mem_attrs*/(self,new_rtx));
+
+   /* If we don't know what offset we were at within the expression, then
+   we can't know if we've overstepped the bounds.  */
+   if (! attrs.offset_known_p)
+      attrs.expr = NULL_TREE;
+
+   while (attrs.expr){
+      if (TREE_CODE (attrs.expr) == COMPONENT_REF){
+         tree field = TREE_OPERAND (attrs.expr, 1);
+         tree offset = mtcs_tree_component_ref_field_offset/*!component_ref_field_offset*/(mtcsTree,attrs.expr);
+
+         if (! DECL_SIZE_UNIT (field)){
+            attrs.expr = NULL_TREE;
+            break;
+         }
+
+         /* Is the field at least as large as the access?  If so, ok,
+         otherwise strip back to the containing structure.  */
+         if (poly_int_tree_p (DECL_SIZE_UNIT (field))
+         && known_ge (wi::to_poly_offset (DECL_SIZE_UNIT (field)), size)
+         && known_ge (attrs.offset, 0))
+            break;
+
+         poly_uint64 suboffset;
+         if (!poly_int_tree_p (offset, &suboffset)){
+            attrs.expr = NULL_TREE;
+            break;
+         }
+
+         attrs.expr = TREE_OPERAND (attrs.expr, 0);
+         attrs.offset += suboffset;
+         attrs.offset += (tree_to_uhwi (DECL_FIELD_BIT_OFFSET (field))/ BITS_PER_UNIT);
+      }
+      /* Similarly for the decl.  */
+      else if (DECL_P (attrs.expr)
+      && DECL_SIZE_UNIT (attrs.expr)
+      && poly_int_tree_p (DECL_SIZE_UNIT (attrs.expr))
+      && known_ge (wi::to_poly_offset (DECL_SIZE_UNIT (attrs.expr)),size)
+      && known_ge (attrs.offset, 0))
+         break;
+      else{
+         /* The widened memory access overflows the expression, which means
+         that it could alias another expression.  Zap it.  */
+         attrs.expr = NULL_TREE;
+         break;
+      }
+   }
+
+   if (! attrs.expr)
+      attrs.offset_known_p = false;
+
+   /* The widened memory may alias other stuff, so zap the alias set.  */
+   /* ??? Maybe use get_alias_set on any remaining expression.  */
+   attrs.alias = 0;
+   attrs.size_known_p = true;
+   attrs.size = size;
+   set_mem_attrs(self,new_rtx, &attrs);
+   return new_rtx;
+}
+
+/* Generate a MEM referring to fixed portions of the frame, e.g., register
+   save areas.  */
+//原型 gen_frame_mem rtl.h emit-rtl.cc
+rtx mtcs_rtl_gen_frame_mem (MtcsRTL *self,machine_mode mode, rtx addr)
+{
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsAlias *mtcsAlias=mtcs_target_get_alias(mtcsTarget);
+
+   rtx mem = gen_rtx_MEM (mode, addr);
+   MEM_NOTRAP_P (mem) = 1;
+   mtcs_rtl_set_mem_alias_set/*!set_mem_alias_set*/(self,mem,
+            mtcs_alias_get_frame_alias_set/*!get_frame_alias_set*/(mtcsAlias));
+   return mem;
+}
+
+/* Generate a MEM referring to a temporary use of the stack, not part
+    of the fixed stack frame.  For example, something which is pushed
+    by a target splitter.  */
+//原型 gen_frame_mem rtl.h emit-rtl.cc
+rtx mtcs_rtl_gen_tmp_stack_mem (MtcsRTL *self,machine_mode mode, rtx addr)
+{
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsAlias *mtcsAlias=mtcs_target_get_alias(mtcsTarget);
+
+   rtx mem = gen_rtx_MEM (mode, addr);
+   MEM_NOTRAP_P (mem) = 1;
+   printf("mtcs_rtl_gen_tmp_stack_mem --- %d\n",mode);
+   mtcs_print_rtl_single(stderr,addr);
+   if (!cfun->calls_alloca)
+      mtcs_rtl_set_mem_alias_set/*!set_mem_alias_set*/(self,mem,
+               mtcs_alias_get_frame_alias_set/*!get_frame_alias_set*/(mtcsAlias));
+   return mem;
+}

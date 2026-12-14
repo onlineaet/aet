@@ -396,6 +396,12 @@ rtx mtcs_rtl_gen_reg_rtx_and_attrs (MtcsRTL *self,rtx x);
 rtx mtcs_rtl_gen_lowpart_common (MtcsRTL *self,machine_mode mode, rtx x);
 //原型 gen_reg_rtx_offset rtl.h emit-rtl.cc
 rtx mtcs_rtl_gen_reg_rtx_offset (MtcsRTL *self,rtx reg, machine_mode mode, int offset);
+//原型 widen_memory_access emit-rtl.h emit-rtl.cc
+rtx mtcs_rtl_widen_memory_access (MtcsRTL *self,rtx memref, machine_mode mode, poly_int64 offset);
+//原型 gen_frame_mem rtl.h emit-rtl.cc
+rtx mtcs_rtl_gen_frame_mem (MtcsRTL *self,machine_mode mode, rtx addr);
+//原型 gen_frame_mem rtl.h emit-rtl.cc
+rtx mtcs_rtl_gen_tmp_stack_mem (MtcsRTL *self,machine_mode mode, rtx addr);
 
 #endif
 

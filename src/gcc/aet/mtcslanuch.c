@@ -430,18 +430,23 @@ static tree getLanuchFunction(MtcsLanuch *self,location_t loc,
    tree funcDecl = build_decl (0, FUNCTION_DECL, name, default_function_type);
    TREE_STATIC(funcDecl)=1;
    DECL_ARTIFICIAL (funcDecl) = 1;
-   tree last =func_call_static_select(classImpl->funcCall,funcDecl,lanuchParamsList,origtypes,arg_loc,loc,&errors,&selectFunc);
+   tree last =func_call_static_select(classImpl->funcCall,funcDecl,
+         lanuchParamsList,origtypes,arg_loc,loc,&errors,&selectFunc);
    self->lanuchFuncDecl_1 = last;
    return last;
 }
 
-
+/**
+ * 调用核函数，取被调函数的名称
+ */
 static tree convertCall(location_t loc,tree call)
 {
    if(TREE_CODE(call)!=CALL_EXPR){
       error_at(loc,"未支持的类型%qE",call);
       return NULL_TREE;
    }
+   //printf("mtcslanuch.c convertCall----\n");
+   //aet_print_tree(call);
    tree fn = CALL_EXPR_FN (call);
    if(TREE_CODE(fn)==ADDR_EXPR){
       tree fndecl=TREE_OPERAND(fn,0);
@@ -463,42 +468,42 @@ static tree convertCall(location_t loc,tree call)
          tree actualFnName = createKernrlFuncNameActualParam(loc,funcName);
          return actualFnName;
       }else{
-         // 匹配 op0就是tcs
+         // 匹配 1. op0就是tcs
          //TFirst *tcs=new$ TFirst();
          //tcs->setdata(3.2);
-         if(VAR_P(op0)){
-            tree actualFnName = createKernrlFuncNameActualParam(loc,funcName);
-            return actualFnName;
-         }
-         return fn;
+         //匹配 2. op0就是self
+         //void hello(){
+         //   setData();
+         // }
+//         if(VAR_P(op0) || TREE_CODE(op0)==PARM_DECL){
+//            tree actualFnName = createKernrlFuncNameActualParam(loc,funcName);
+//            return actualFnName;
+//         }else if(TREE_CODE(op0)==NOP_EXPR){
+//            op0=TREE_OPERAND(op0,0);
+//            if(VAR_P(op0) || TREE_CODE(op0)==PARM_DECL){
+//               tree actualFnName = createKernrlFuncNameActualParam(loc,funcName);
+//               return actualFnName;
+//            }
+//         }
+         tree charpointer=build_pointer_type(char_type_node);
+         tree string = build1 (NOP_EXPR, charpointer, fn);//转成(char*)fn
+         return string;
+         //return fn;
       }
    }else if(TREE_CODE(fn)==CONVERT_EXPR){
       //来自 supercall中的createExpr_new ( ( setData )  _AObject_parent_superFuncAddressArray[1] )
+      printf("super call mtcs\n");
+      aet_print_tree(fn);
       tree ref=TREE_OPERAND(fn,0);
-      if(TREE_CODE(ref)==INDIRECT_REF){
-         tree op0=TREE_OPERAND(ref,0);
-         if(TREE_CODE(op0)==POINTER_PLUS_EXPR){
-            op0=TREE_OPERAND(op0,0);
-            if(VAR_P(op0) && DECL_NAME(op0)
-                    && super_call_valid_mtcs_parent_super_call_var_name(IDENTIFIER_POINTER(DECL_NAME(op0)))){
-                 return ref;
-            }
-         }
+      if(TREE_CODE(ref)==ARRAY_REF){
+         tree charpointer=build_pointer_type(char_type_node);
+         tree string = build1 (NOP_EXPR, charpointer, ref);//转成(char*)fn
+         return string;
       }
       error_at(loc,"未支持的类型 CONVERT_EXPR 不是super调用。%qE",call);
       return NULL_TREE;
    }else if(TREE_CODE(fn)==NOP_EXPR){
       tree ref=TREE_OPERAND(fn,0);
-      if(TREE_CODE(ref)==INDIRECT_REF){
-         tree op0=TREE_OPERAND(ref,0);
-         if(TREE_CODE(op0)==POINTER_PLUS_EXPR){
-            op0=TREE_OPERAND(op0,0);
-            if(VAR_P(op0) && DECL_NAME(op0)
-                  && super_call_valid_mtcs_parent_super_call_var_name(IDENTIFIER_POINTER(DECL_NAME(op0)))){
-               return ref;
-            }
-         }
-      }
       error_at(loc,"fn:NOP_EXPR 有未支持的类型%qE ",call);
    }else{
       error_at(loc,"未支持的类型%qE",call);
@@ -538,7 +543,7 @@ tree mtcs_lanuch_replace_call(MtcsLanuch *self,tree earlyFuncDeclOrRef,location_
    LanchParamsData *item;
    for(i=0;i<len;i++){
       item=n_ptr_array_index(self->funcLanchParamsArray,i);
-      if(item->funcDeclOrRef==earlyFuncDeclOrRef /*&& DECL_SOURCE_LOCAITON(item->funcdecl) == DECL_SOURCE_LOCAITON(funcdecl)*/){
+      if(item->funcDeclOrRef==earlyFuncDeclOrRef){
          n_debug("mtcs_lanuch_replace_call --- %p funcdecl:%p\n",call,earlyFuncDeclOrRef);
          find=TRUE;
          break;
@@ -549,7 +554,7 @@ tree mtcs_lanuch_replace_call(MtcsLanuch *self,tree earlyFuncDeclOrRef,location_
       n_debug("找到了调用核函数的启动参数 ,生成最终启动核数的调用.%s\n",getCallName(earlyFuncDeclOrRef));
       lanuchParamsList = item->lanchParams;
    }else{
-      n_info("源代码中没有<<<>>>标签，构建缺省的启动参数.%s\n",getCallName(earlyFuncDeclOrRef));
+      n_info("mtcs_lanuch_replace_call 源代码中没有<<<>>>标签，构建缺省的启动参数.%s\n",getCallName(earlyFuncDeclOrRef));
       lanuchParamsList = createDefaultParamsList(loc);
    }
    ClassInfo *rootInfo=class_mgr_get_root(class_mgr_get());
@@ -627,7 +632,8 @@ nboolean mtcs_lanuch_exists_earlycall(MtcsLanuch *self,tree earlyFuncDeclOrRef)
 /*
  * 缓存调用的函数和启动参数，调用该方法是因为用户代码中写入了启动参数，如<<<1,1>>>
 */
-void mtcs_lanuch_add_func_and_lanch_params(MtcsLanuch *self,location_t loc,tree funcDeclOrRef, vec<tree, va_gc> *lanchParams)
+void mtcs_lanuch_add_func_and_lanch_params(MtcsLanuch *self,location_t loc,
+      tree funcDeclOrRef, vec<tree, va_gc> *lanchParams)
 {
    LanchParamsData *p=n_slice_new(LanchParamsData);
    p->loc = loc;
@@ -990,7 +996,7 @@ static vec<tree, va_gc> * createParamList_implicitly(MtcsLanuch *self,location_t
       n_debug("找到了调用核函数的启动参数 ,生成最终启动核数的调用.%s\n",getCallName(earlyFuncDeclOrRef));
       lanuchParamsList = item->lanchParams;
    }else{
-      n_info("源代码中没有<<<>>>标签，构建缺省的启动参数.%s\n",getCallName(earlyFuncDeclOrRef));
+      n_info("createParamList_implicitly 源代码中没有<<<>>>标签，构建缺省的启动参数. %s\n",getCallName(earlyFuncDeclOrRef));
       vec<tree, va_gc> *exprlist;
       exprlist = make_tree_vector ();
       tree dim3grid=createDim3Var_implicitly(loc,build_int_cst (unsigned_type_node, 1),caller,implicitlyCallee);

@@ -159,10 +159,10 @@ MtcsPlatformType     mtcs_info_get_platform(char *ident)
 //创建设备函数指针变量名 deviceFuncPointers
 void mtcs_info_create_device_func_pointer_var_name(char *buffer,char *sysName)
 {
-    sprintf(buffer,"_%s_%s",sysName,AET_MTCS_DEVICE_FUNC_POINTERS_VAR_NAME);
+   sprintf(buffer,"_%s_%s",sysName,AET_MTCS_DEVICE_FUNC_POINTERS_VAR_NAME);
 }
 
-nboolean     mtcs_info_is_visible(tree decl)
+nboolean  mtcs_info_is_visible(tree decl)
 {
    tree visible = lookup_attribute (MTCS_FN_VISIBLE, DECL_ATTRIBUTES (decl));
    return visible!=NULL;

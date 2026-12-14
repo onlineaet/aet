@@ -3069,6 +3069,7 @@ bool mtcs_cfg_cleanup_cleanup_cfg (MtcsCfgCleanup *self,int mode)
    MtcsCfgContext *mtcsCfgContext=mtcs_target_get_cfg_context(mtcsTarget);
    MtcsFunc *mtcsFunc=mtcs_target_get_func(mtcsTarget);
    MtcsRtlData *mtcsRtlData=mtcs_func_get_rtl_data(mtcsFunc);
+   MtcsCfganal *mtcsCfganal=mtcs_target_get_cfganal(mtcsTarget);
 
    bool changed = false;
 
@@ -3103,7 +3104,7 @@ bool mtcs_cfg_cleanup_cleanup_cfg (MtcsCfgCleanup *self,int mode)
    here once.  The fake edges do not interfere with any other CFG
    cleanups.  */
    if (mode & CLEANUP_CROSSJUMP)
-      add_noreturn_fake_exit_edges ();
+      mtcs_cfganal_add_noreturn_fake_exit_edges/*!add_noreturn_fake_exit_edges*/(mtcsCfganal);
 
    if (!dbg_cnt (cfg_cleanup))
       return changed;
@@ -3148,7 +3149,7 @@ bool mtcs_cfg_cleanup_cleanup_cfg (MtcsCfgCleanup *self,int mode)
 
    if (mode & CLEANUP_CROSSJUMP){
       //n_debug("mtcscfgcleanup.c mtcs_cfg_cleanup_cleanup_cfg 66 \n");
-      remove_fake_exit_edges ();
+      mtcs_cfganal_remove_fake_exit_edges/*!remove_fake_exit_edges*/(mtcsCfganal);
    }
    if (mode & CLEANUP_FORCE_FAST_DCE){
       //n_debug("mtcscfgcleanup.c mtcs_cfg_cleanup_cleanup_cfg 77 \n");

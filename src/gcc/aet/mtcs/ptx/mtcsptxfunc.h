@@ -79,8 +79,6 @@ struct _MtcsPtxFunc
     int reserver;
 };
 
-
-
 MtcsPtxFunc *mtcs_ptx_func_new(MtcsMode *mtcsMode);
 void  mtcs_ptx_func_write_return_mode (MtcsPtxFunc *self,NString *str, bool for_proto, mtcs_mode mode);
 void  mtcs_ptx_func_write_fn_proto_from_insn (MtcsPtxFunc *self,NString *strs, const char *name,rtx result, rtx pat);
@@ -98,8 +96,6 @@ char *mtcs_ptx_func_write_fn_proto(MtcsPtxFunc *self, const char *name, const_tr
 bool mtcs_ptx_func_write_return_type (MtcsPtxFunc *self,NString *strs, bool for_proto, tree type);
 //原型 static int write_arg_type nvptx.cc
 int mtcs_ptx_func_write_arg_type (MtcsPtxFunc *self,NString *str, int for_reg, int argno,tree type, bool prototyped);
-//原型 static void write_fn_proto_1 nvptx.cc
-char *mtcs_ptx_func_write_fn_proto_1 (MtcsPtxFunc *self,const char *name, const_tree decl, bool force_public);
 //原型static void nvptx_maybe_record_fnsym
 void mtcs_ptx_func_maybe_record_fnsym  (MtcsPtxFunc *self,rtx sym);
 /**

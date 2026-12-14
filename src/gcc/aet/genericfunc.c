@@ -395,8 +395,6 @@ static nboolean compareUserParm(GenDefineData *userDefine,GenDefineData *parmDef
 	return TRUE;
 }
 
-
-
 /*
  * 检查参数中是否有A-Z泛型类型
  */

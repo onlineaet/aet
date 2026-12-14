@@ -90,12 +90,13 @@ retry_atomic_decrement2:
          /* 递减最后一个引用 */
          old_ref = a_atomic_int_add (&refCount, -1);
          if(old_ref<=0){
-            printf("unref fail ref:%d\n",old_ref);
+            printf("unref fail ref:%d self:%p\n",old_ref,self);
             return;
          }
          /* 可能同时被重新引用 */
          if (A_LIKELY (old_ref == 1)){
-          //  a_debug("在这里真正的释放了。%p %s",self,myClass->getName());
+            AClass *myClass = getClass();
+            //printf("在这里真正的释放了。%p %s size:%d %p\n",self,myClass->getName(),objectSize,self->_Z7AObject10free_childEPN7AObjectE);
             free_child();//是在new对象时由编译器赋值的 。AObject不能具体实现free_child方法。由编译器生成。指向的是~XXX析构函数
             freeObject();
          }

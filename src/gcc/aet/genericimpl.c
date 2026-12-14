@@ -609,7 +609,13 @@ tree generic_impl_cast(GenericImpl *self,struct c_type_name *type_name,tree expr
       //		return ret;
       return expr;
    }else{
-      n_debug("generic_impl_cast 22 转非指针。");
+      n_debug("generic_impl_cast 22 转非指针。%s %s\n",
+            get_tree_code_name(TREE_CODE(expr)),get_tree_code_name(TREE_CODE(realGen)));
+      if(TREE_CODE(expr)==ADDR_EXPR){
+         if(TREE_CODE(TREE_OPERAND(expr,0))==FUNCTION_DECL)
+            return expr;
+      }
+
       tree realType=realGen;
       tree pointer=build_pointer_type(realType);
       tree ret = build1 (NOP_EXPR, pointer,expr);

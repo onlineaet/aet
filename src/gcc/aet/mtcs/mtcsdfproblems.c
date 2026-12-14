@@ -1165,8 +1165,8 @@ static bool df_lr_confluence_n (edge e)
    bitmap op1 = &df_lr_get_bb_info (e->src->index)->out;
    bitmap op2 = &df_lr_get_bb_info (e->dest->index)->in;
    bool changed = false;
-   n_debug("mtcsdfproblems.c df_lr_confluence_n 00 df_problem中的函数域 con_fun_n  这是RTL不被dce删除的关键 bb:%p op1:%p exitbb:%p\n",
-         e->src,op1,EXIT_BLOCK_PTR_FOR_FN (cfun));
+   //n_debug("mtcsdfproblems.c df_lr_confluence_n 00 df_problem中的函数域 con_fun_n  这是RTL不被dce删除的关键 bb:%p op1:%p exitbb:%p\n",
+     //    e->src,op1,EXIT_BLOCK_PTR_FOR_FN (cfun));
    print_df_lr(e->src->index,0);
    print_df_lr(e->dest->index,1);
 
@@ -1177,13 +1177,13 @@ static bool df_lr_confluence_n (edge e)
    /* ??? Abnormal call edges ignored for the moment, as this gets
    confused by sibling call edges, which crashes reg-stack.  */
    if (e->flags & EDGE_EH){
-      n_debug("mtcsdfproblems.c df_lr_confluence_n 11 df_problem中的函数域 con_fun_n  这是RTL不被dce删除的关键 bb:%p op1:%p exitbb:%p\n",
-            e->src,op1,EXIT_BLOCK_PTR_FOR_FN (cfun));
+      //n_debug("mtcsdfproblems.c df_lr_confluence_n 11 df_problem中的函数域 con_fun_n  这是RTL不被dce删除的关键 bb:%p op1:%p exitbb:%p\n",
+            //e->src,op1,EXIT_BLOCK_PTR_FOR_FN (cfun));
       mtcs_bitmap_view<HardRegSet/*!HARD_REG_SET*/> eh_kills (abi/*!eh_edge_abi*/->full_reg_clobbers ());
       changed = bitmap_ior_and_compl_into (op1, op2, eh_kills);
    }else{
-      n_debug("mtcsdfproblems.c df_lr_confluence_n 22 e->src:%p %d op1:%p exitbb:%p e->src->index)->out 位图\n",
-            e->src,e->src->index,op1,EXIT_BLOCK_PTR_FOR_FN (cfun));
+     // n_debug("mtcsdfproblems.c df_lr_confluence_n 22 e->src:%p %d op1:%p exitbb:%p e->src->index)->out 位图\n",
+           // e->src,e->src->index,op1,EXIT_BLOCK_PTR_FOR_FN (cfun));
 //      if(n_log_is_debug_file(NULL,NULL)){
 //         dump_bitmap (stderr, op1);
 //         n_debug("mtcsdfproblems.c (e->src->index)->in 00\n");
@@ -1235,7 +1235,7 @@ static void df_lr_finalize (bitmap all_blocks)
    MtcsDfproblems *self=mtcs_target_get_dfproblems(mtcsTarget);
    MtcsDfcore *mtcsDfcore=mtcs_target_get_dfcore(mtcsTarget);
    MtcsDce *mtcsDce=mtcs_target_get_dce(mtcsTarget);
-   n_debug("mtcsdfproblems.c df_lr_finalize 00aa changeable_flags: %d\n",df->changeable_flags & DF_LR_RUN_DCE);
+   //n_debug("mtcsdfproblems.c df_lr_finalize 00aa changeable_flags: %d\n",df->changeable_flags & DF_LR_RUN_DCE);
 
    df_lr->solutions_dirty = false;
 }

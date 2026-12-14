@@ -403,7 +403,9 @@ static void genBlockFuncCompileOver(BlockMgr *self)
 static void compileFile(BlockMgr *self)
 {
    MakefileParm  *makefileParm=makefile_parm_get();
-   FILE *fp=fopen(makefileParm->compileFileName,"r");
+   char *blockFile = makefile_parm_get_block_file(makefileParm);
+   gcc_assert(blockFile);
+   FILE *fp=fopen(blockFile,"r");
    char *buffer = xmalloc(1024*600);
    int rev=fread(buffer,1,1024*600,fp);
    buffer[rev]='\0';
@@ -434,7 +436,8 @@ nboolean  block_mgr_parser_goto(BlockMgr *self,nboolean start_attr_ok,AetGotoTag
         c_parser_consume_token (parser);//consume   RID_AET_GOTO
         c_parser_consume_token (parser);//consume   GOTO_READY_COMPILE_GENERIC_BLOCK_FUNC
         MakefileParm  *makefileParm=makefile_parm_get();
-        n_info("到文件尾了，11 插入文件的内容%s %s\n", makefileParm->compileFileName,in_fnames[0]);
+        char *blockFile = makefile_parm_get_block_file(makefileParm);
+        n_info("到文件尾了，11 插入文件的内容%s %s\n", blockFile,in_fnames[0]);
         compileFile(self);
         return FALSE;
    }else if(re==GOTO_ENTER_COMPILE_GENERIC_BLOCK_FUNC){
@@ -522,13 +525,10 @@ struct c_expr  block_mgr_parser(BlockMgr *self)
    c_parser_skip_until_found (parser, CPP_CLOSE_PAREN, "expected %<)%>");
    location_t startLoc=c_parser_peek_token (parser)->location;
    NString *body=n_string_new("");
-   aet_print_token(c_parser_peek_token (parser));
    c_parser_skip_to_end_of_block_or_statement(parser,body);
    n_string_append(body,"\n");
    location_t endLoc=c_parser_peek_token (parser)->location;
-   //aet_print_token(c_parser_peek_token (parser));
    //c_parser_skip_until_found (parser, CPP_SEMICOLON, "expected %<;%>");//加这句话 int gen=genericblock(){};出问题，但genericblock(){};不会
-   //aet_print_token(c_parser_peek_token (parser));
    //char *body1=getBlockFromSourceCodes(startLoc,endLoc);
   // n_debug("block body 两种不同的源代码:%s\n 第二种： %s",body->str,body1);
    NString  *bodys=n_string_substring(body,1);//去除{

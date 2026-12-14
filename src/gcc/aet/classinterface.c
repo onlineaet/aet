@@ -145,7 +145,6 @@ int  class_interface_parser(ClassInterface *self,ClassInfo *info,char **interfac
 
 /////////////////////////////////////新实现----------------------
 
-
 static void eachInterface(ClassInterface *self,NString *codes,ClassName *from,ClassName *iface)
 {
    ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),from);
@@ -158,8 +157,6 @@ static void eachInterface(ClassInterface *self,NString *codes,ClassName *from,Cl
    int i=0;
    for(i=0;i<ifaceFuncsArray->len;i++){
       ClassFunc *interfaceMethod=(ClassFunc *)n_ptr_array_index(ifaceFuncsArray,i);
-      if(class_func_is_interface_reserve(interfaceMethod)) //是接口需要保留的ref和unref
-         continue;
       ClassFunc *func=func_mgr_get_func_by_raw_mangle(func_mgr_get(),from,interfaceMethod->rawMangleName);
       if(!func){
          n_error("接口%s函数%s没有在实现类%s中找到",iface->sysName,interfaceMethod->orgiName,from->sysName);
@@ -172,17 +169,6 @@ static void eachInterface(ClassInterface *self,NString *codes,ClassName *from,Cl
    n_debug("class_interface 获取的接口赋值原代码：%s\n",codes->str);
 }
 
-
-/**
- * 创建接口方法赋值代码
- * Create interface method assignment code
- *并加入代码字符串到数组中
- *如:
- *((test_RandomGenerator *)&self->ifaceRandomGenerator2066046634)->_Z15RandomGenerator7nextIntEPN15RandomGeneratorE=_Z7ARandom7nextIntEPN7ARandomE;
- *最终加入到初始化代码中
- *void * test_ARandom_init_1234ergR5678_test_ARandom(test_ARandom *self)
- *
- */
 
 /**
  * 生成代码:
@@ -198,18 +184,6 @@ static void assignmentAtClass(ClassInfo *info,NString *codes)
       aet_utils_create_in_class_iface_var(faceInfo->className.userName,ifaceVar);//一定与classparser中创建的接口变量名相同
       n_string_append_printf(codes,"\tself->%s.%s = (AObject *)self;\n",ifaceVar,IFACE_AT_CLASS);
    }
-}
-
-static char *getRefOrUnrefMangleName(ClassInfo *info,char *refOrUnref)
-{
-	NPtrArray  *array=func_mgr_get_funcs(func_mgr_get(),&info->className);
-	int i;
-	for(i=0;i<array->len;i++){
-		ClassFunc *func=n_ptr_array_index(array,i);
-		if(strcmp(func->orgiName,refOrUnref)==0)
-			return func->mangleFunName;
-	}
-	return NULL;
 }
 
 /**
@@ -262,23 +236,6 @@ char *class_interface_create_codes(ClassInterface *self,ClassName *className)
    return n_string_free(codes,FALSE);
 }
 
-/**
- * 判断是不是接口调用了ref方法
- */
-static nboolean isCallRefOrUnrefByInterface(tree component,tree expr,char *refOrUnref)
-{
-  tree type=TREE_TYPE(expr);
-  char *sysName=class_util_get_class_name(type);
-  if(sysName!=NULL){
-	  ClassInfo *info=class_mgr_get_class_info(class_mgr_get(),sysName);
-	  if(info && class_info_is_interface(info)
-	  && TREE_CODE(component)==IDENTIFIER_NODE
-	  && !strcmp(refOrUnref,IDENTIFIER_POINTER(component))){
-		return TRUE;
-	  }
-  }
-  return FALSE;
-}
 
 //是一个接口中声明的host device函数吗
 nboolean class_interface_is_host_device_func(ClassInterface *self,ClassInfo *info,tree decls)
@@ -288,7 +245,7 @@ nboolean class_interface_is_host_device_func(ClassInterface *self,ClassInfo *inf
    //如果decls是在接口中声明的 host device方法，复制一份
    ClassFunc *func=  func_mgr_get_func(func_mgr_get(),decls);
    if(func!=NULL){
-      if(!class_func_is_interface_reserve(func) && class_func_is_device(func) && class_func_is_host(func)){
+      if(class_func_is_device(func) && class_func_is_host(func)){
          //这是一个 __host__ __device__ 接口方法，加入新的方法设为设备
          return TRUE;
       }
@@ -306,7 +263,7 @@ tree class_interface_divide_host_device_func(ClassInterface *self,location_t loc
    if(func==NULL)
       return NULL_TREE;
 
-   if(!class_func_is_interface_reserve(func) && class_func_is_device(func) && class_func_is_host(func)){
+   if(class_func_is_device(func) && class_func_is_host(func)){
       //这是一个 __host__ __device__ 接口方法，加入新的方法设为设备
       return func_mgr_divide_host_device_func(func_mgr_get(),loc,info,decls);
    }
@@ -355,61 +312,77 @@ static tree  copyInterfaceFiled(location_t loc,char *origName,tree interfaceFiel
    return decl;
 }
 
-
+/**
+ * 接口的方法加入到类中
+ */
 int class_interface_add_to_class(ClassInterface *self,location_t loc,ClassInfo *info,tree *classMethods)
 {
-     /*本类的接口方法个数*/
-     int i;
-     int count=0;
-     for(i=0;i<info->ifaceCount;i++){
-        ClassName *iface=&(info->ifaces[i]);
-        NPtrArray *funcArray=func_mgr_get_funcs(func_mgr_get(),iface);
-        if(funcArray!=NULL){
-           int j;
-           for(j=0;j<funcArray->len;j++){
-              ClassFunc *interfaceMethod=n_ptr_array_index(funcArray,j);
-              if(class_func_is_interface_reserve(interfaceMethod)) //是接口需要保留的ref和unref
-                    continue;
-              ClassFunc *func =func_mgr_get_func_by_raw_mangle(func_mgr_get(),
-                    &info->className,interfaceMethod->rawMangleName);
-              if(func!=NULL){
-                 n_info("重复的接口方法:接口:%s 函数名:%s 已在接口%s中声明。\n",
-                       iface->sysName,func->orgiName,func->className->sysName);
-                 continue;
-              }
-              //复制一份接口中的方法。
-              tree decl= copyInterfaceFiled(loc,interfaceMethod->orgiName, interfaceMethod->fieldDecl,info);
-              char *result[5];
-              func_mgr_create_mangle_name(func_mgr_get(),decl,&info->className,result,interfaceMethod->parms);
-              DECL_NAME(decl)=get_identifier(result[1]);
-              finish_decl (decl, loc, NULL_TREE, NULL_TREE, NULL_TREE);
-              ClassFunc  *cloneFunc=class_func_clone(interfaceMethod,decl,result,info->record,&info->className);
-              n_debug("new name:%s %s %s %s\n",
-                    cloneFunc->orgiName,cloneFunc->mangleFunName,cloneFunc->mangleNoSelfName,cloneFunc->rawMangleName);
-              n_debug("old name:%s %s %s %s\n",
-                    interfaceMethod->orgiName,interfaceMethod->mangleFunName,interfaceMethod->mangleNoSelfName,interfaceMethod->rawMangleName);
-              cloneFunc->fromInterface = TRUE;
-              func_mgr_add(func_mgr_get(),cloneFunc);
-              classMethods[count++]=decl;
-              //说明是一个由host device分裂函数。它的分裂源应该在本类中，而不是接口。
-              if(class_func_is_divide(cloneFunc)){
-                //divideSrc是接口的分裂源。
-                 ClassFunc *divideSrc=class_func_get_divide_src(cloneFunc);
-                 if(divideSrc==NULL){
-                    n_error("应该有接口的分裂源 %s\n",cloneFunc->mangleFunName);
-                 }
-                 //找出在本类中名字是 rawManagleFunc的ClassFunc;
-                 n_debug("类:%s 中找名字是:%s的func\n",info->className.sysName,divideSrc->rawMangleName);
-                 ClassFunc  *src=func_mgr_get_func_by_raw_mangle(func_mgr_get(),info->className.sysName,divideSrc->rawMangleName);
-                 if(!src){
-                    n_error("应该有接口的分裂源 应该已复制到本类中 %s %s\n",info->className.sysName,cloneFunc->mangleFunName);
-                 }
-                 class_func_set_divide(cloneFunc,TRUE,src);
-              }
-           }
-        }
-     }
-     return count;
+   /*本类的接口方法个数*/
+   int i,j;
+   int count=0;
+   for(i=0;i<info->ifaceCount;i++){
+      ClassName *iface=&(info->ifaces[i]);
+      NPtrArray *funcArray=func_mgr_get_funcs(func_mgr_get(),iface);
+      if(!funcArray || funcArray->len==0)
+         continue;
+      for(j=0;j<funcArray->len;j++){
+         ClassFunc *interfaceMethod=n_ptr_array_index(funcArray,j);
+         ClassFunc *func =func_mgr_get_func_by_raw_mangle(func_mgr_get(),
+               &info->className,interfaceMethod->rawMangleName);
+         if(func!=NULL){
+            n_info("重复的接口方法:接口:%s 函数名:%s 已在接口%s中声明。\n",
+                  iface->sysName,func->orgiName,func->className->sysName);
+            continue;
+         }
+         //复制一份接口中的方法。
+         tree decl= copyInterfaceFiled(loc,interfaceMethod->orgiName, interfaceMethod->fieldDecl,info);
+         char *result[5];
+         func_mgr_create_mangle_name(func_mgr_get(),decl,&info->className,result,interfaceMethod->parms);
+         DECL_NAME(decl)=get_identifier(result[1]);
+         finish_decl (decl, loc, NULL_TREE, NULL_TREE, NULL_TREE);
+         ClassFunc  *cloneFunc=class_func_clone(interfaceMethod,decl,result,info->record,&info->className);
+         n_debug("class_interface_add_to_class 00 new name:%s %s %s %s divide:%d\n",
+               cloneFunc->orgiName,cloneFunc->mangleFunName,
+               cloneFunc->mangleNoSelfName,cloneFunc->rawMangleName,cloneFunc->isDivide);
+         n_debug("class_interface_add_to_class 11 old name:%s %s %s %s divide:%d\n",
+               interfaceMethod->orgiName,interfaceMethod->mangleFunName,
+               interfaceMethod->mangleNoSelfName,interfaceMethod->rawMangleName,class_func_is_divide(interfaceMethod));
+         if(class_func_is_mtcs(interfaceMethod)){
+            //需要加入属性到field_decl
+            printf("需要加入属性到field_decl\n");
+            MtcsFuncType type = class_func_get_mtcs_type(interfaceMethod);
+            if(type == MTCS_FUNC_KERNEL)
+               DECL_ATTRIBUTES (decl) = tree_cons (get_identifier (MTCS_GLOBAL_STR),NULL_TREE, DECL_ATTRIBUTES (decl));
+            else if (type==MTCS_FUNC_DEVICE)
+               DECL_ATTRIBUTES (decl) = tree_cons (get_identifier (MTCS_DEVICE_STR),NULL_TREE, DECL_ATTRIBUTES (decl));
+            else if(type == MTCS_FUNC_DEVICE_HOST){
+               DECL_ATTRIBUTES (decl) = tree_cons (get_identifier (MTCS_HOST_STR),NULL_TREE, DECL_ATTRIBUTES (decl));
+               DECL_ATTRIBUTES (decl) = tree_cons (get_identifier (MTCS_DEVICE_STR),NULL_TREE, DECL_ATTRIBUTES (decl));
+            }
+         }
+         cloneFunc->fromInterface = TRUE;
+         func_mgr_add(func_mgr_get(),cloneFunc);
+         classMethods[count++]=decl;
+         //说明是一个由host device分裂函数。它的分裂源应该在本类中，而不是接口。
+         if(class_func_is_divide(cloneFunc)){
+            //divideSrc是接口的分裂源。
+            ClassFunc *divideSrc=class_func_get_divide_src(cloneFunc);
+            if(divideSrc==NULL){
+               n_error("应该有接口的分裂源 %s\n",cloneFunc->mangleFunName);
+            }
+            //找出在本类中名字是 rawManagleFunc的ClassFunc;
+            n_debug("class_interface_add_to_class 22 类:%s 中找名字是:%s的func\n",
+                  info->className.sysName,divideSrc->rawMangleName);
+            ClassFunc  *src=func_mgr_get_func_by_raw_mangle(func_mgr_get(),
+                           info->className.sysName,divideSrc->rawMangleName);
+            if(!src){
+               n_error("应该有接口的分裂源 应该已复制到本类中 %s %s\n",info->className.sysName,cloneFunc->mangleFunName);
+            }
+            class_func_set_divide(cloneFunc,TRUE,src);
+         }
+      }
+   }
+   return count;
 }
 
 ClassInterface *class_interface_new()
@@ -595,8 +568,6 @@ static tree  createIfaceRef (location_t loc,char *funcName,tree ifaceType, tree 
    return fndecl;
 }
 
-
-
 /**
  * 每个接口都动态的创建一个ref函数定义
  * 函数名是:_iface_123
@@ -634,6 +605,4 @@ tree class_interface_create_ref_function_define(ClassInterface *self,location_t 
    fndecl = createIfaceRef (loc,funcname,ifacetype, atclassfield, reffield);
    return fndecl;
 }
-
-
 

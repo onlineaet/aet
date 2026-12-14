@@ -401,8 +401,6 @@ static section * selectSection_cb (TargetAsmOut *self,tree decl, int reloc,unsig
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsAsm *mtcsAsm=mtcs_target_get_asm(mtcsTarget);
 
-   n_debug("mtcstarget.c selectSection_cb decl:%p reloc:%d align:%d\n",decl,reloc,align);
-   aet_print_tree(decl);
    if (DECL_P (decl)) {
       if (decl_readonly_section (decl, reloc)){
          n_debug("mtcstarget.c default_select_section 00 readonly_data_section\n");
@@ -420,7 +418,6 @@ static section * selectSection_cb (TargetAsmOut *self,tree decl, int reloc,unsig
       n_debug("mtcstarget.c default_select_section 33 readonly_data_section\n");
       return mtcs_asm_get_readonly_data_section(mtcsAsm);
    }
-   n_debug("mtcstarget.c default_select_section 44 data_section\n");
    return mtcs_asm_get_data_section(mtcsAsm);
 }
 

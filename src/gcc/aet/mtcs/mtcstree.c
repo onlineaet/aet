@@ -3623,9 +3623,7 @@ tree mtcs_tree_component_ref_field_offset (MtcsTree *self,tree exp)
       sizetype from another type of the same width and signedness.  */
       if (TREE_TYPE (aligned_offset) != sizetype){
          fprintf(stderr,"mtcstree.c mtcs_tree_component_ref_field_offset 11\n");
-
          aligned_offset = mtcs_const_fold_convert_loc/*!fold_convert_loc*/(mtcsConst,loc, sizetype, aligned_offset);
-         aet_print_tree(aligned_offset);
       }
       return mtcs_const_size_binop_loc/*!size_binop_loc*/(mtcsConst,
             loc, MULT_EXPR, aligned_offset,size_int (DECL_OFFSET_ALIGN (field) / BITS_PER_UNIT));
@@ -3638,9 +3636,6 @@ tree mtcs_tree_component_ref_field_offset (MtcsTree *self,tree exp)
          n_debug("mtcstree.c mtcs_tree_component_ref_field_offset 22 是空的\n");
       if(TREE_CONSTANT (offset))
          n_debug("mtcstree.c mtcs_tree_component_ref_field_offset 33 是常数\n");
-      aet_print_tree(offset);
-      aet_print_tree(field);
-
       return SUBSTITUTE_PLACEHOLDER_IN_EXPR (DECL_FIELD_OFFSET (field), exp);
    }
 }
@@ -4386,13 +4381,16 @@ static tree device2Host(MtcsTree *self,tree deviceType)
    if(TREE_CODE(deviceType)==INTEGER_TYPE){
       tree newtype = mtcs_tree_build_nonstandard_integer_type/*!build_nonstandard_integer_type*/(self,
             TYPE_PRECISION (deviceType), TYPE_UNSIGNED (deviceType));
-      if(newtype==deviceType){
+      //if(newtype==deviceType){
          n_debug("mtcstree.c d2h mtcsclones hostToDeviceTree 找到一个非标准的整形:%p\n",deviceType);
-         tree newtype = build_nonstandard_integer_type (TYPE_PRECISION (deviceType), TYPE_UNSIGNED (deviceType));
-         return newtype;
-      }else{
-         n_error("不合逻辑 mtcs_tree_device_to_host deviceType:%p",deviceType);
-      }
+         tree hostType = build_nonstandard_integer_type (TYPE_PRECISION (deviceType), TYPE_UNSIGNED (deviceType));
+         return hostType;
+//      }else{
+//         aet_print_tree(deviceType);
+//         aet_print_tree(newtype);
+//
+//         n_error("不合逻辑 mtcs_tree_device_to_host deviceType:%p",deviceType);
+//      }
    }
    return NULL_TREE;
 }
@@ -4400,6 +4398,7 @@ static tree device2Host(MtcsTree *self,tree deviceType)
 tree mtcs_tree_device_to_host(MtcsTree *self,tree deviceType)
 {
    gcc_assert(!self->haveBackup);
+   printf("mtcs_tree_device_to_host %p\n",deviceType);
   // self->mtcsBackupRestore.restore(&self->mtcsBackupRestore);//恢复主机的global_trees
    tree ret = device2Host(self,deviceType);
    //self->mtcsBackupRestore.backup(&self->mtcsBackupRestore);//备份设备的tree覆盖主机的global_trees

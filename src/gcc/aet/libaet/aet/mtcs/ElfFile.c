@@ -17,7 +17,8 @@
  * If not see <http://www.gnu.org/licenses/>.
  * AET was originally developed  by the zclei@sina.com
  */
-
+#include <ctype.h>
+#include <stdlib.h>
 #include "../lang/AString.h"
 #include "ElfFile.h"
 
@@ -351,54 +352,65 @@ impl$  ElfFile {
       return NULL;
    }
 
-   void appendData(char *src,char *buffer,int *offset){
-      achar**  items=a_strsplit(src," ",-1);
-      int len=a_strv_length(items);
-      int i;
-      int a=0;
-      int count=*offset;
-      for(i=1;i<len;i++){
-         if(strlen(items[i])>0 && (items[i])[0]=='|')
-            break;
-         if(strlen(items[i])>0){
-            sscanf(items[i], "%x", &a);
-            buffer[count++]=a;
+   void appendData(const char *ret,char *content,int *dataLen,int maxSize){
+      const char *p = ret;
+      int count = 0;
+      /* 跳过地址列 */
+      while (*p && *p != ' ')
+         p++;
+      /* 跳过地址后的空格 */
+      while (*p == ' ')
+         p++;
+
+      while (*p && *p != '|'){
+         /* 跳过十六进制列之间的空格 */
+         if (*p == ' '){
+            p++;
+            continue;
          }
+
+         /* 每个字节必须有两个十六进制字符 */
+         if (!isxdigit((unsigned char)p[0]) || !isxdigit((unsigned char)p[1]))
+            break;
+
+         if (*dataLen >= maxSize)
+            return;
+
+         char hex[3] = {p[0], p[1], '\0'};
+         content[(*dataLen)++] = (char)strtol(hex, NULL, 16);
+         p += 2;
+         count++;
       }
-      *offset=count;
-      a_strfreev(items);
    }
 
    char *readOffset(char *fileName,aint64 offset,int size,int *dataSize){
       //char *cmd="hexdump ./test -C -s 0x550 -n 28";
       char cmd[512];
-      sprintf(cmd,"hexdump %s -C -s %#x -n %d",fileName,offset,size);
+      snprintf(cmd, sizeof(cmd),"hexdump -v '%s' -C -s %#llx -n %d",fileName, (unsigned long long)offset, size);
       FILE *fd = popen(cmd, "r");
       //printf("readContent is 00 :%s %p\n",cmd,fd);
       char tempBuff[LINE_SIZE];
-      char content[size+1];
+      char *content=(char *)a_malloc(size+1);
       int dataLen=0;
       if(fd){
          while(TRUE){
             char *ret=fgets(tempBuff, sizeof(tempBuff), fd); //将刚刚FILE* stream的数据流读取到buf中
-            //printf("readContent ret is :%s\n",ret);
             if(ret==NULL)
                break;
-
             if(ret!=NULL){
                //printf("readContent bbbb 找到了变量 is 11 :%s\n",ret);
-               appendData(ret,content,&dataLen);
+               appendData(ret, content, &dataLen, size);
             }
          }
          pclose(fd);
       }
       //printf("readContent 数据多少:%d %s\n",dataLen,content);
-      if(dataLen==0)
+      if(dataLen==0){
+         free(content);
          return NULL;
-      char *data=(char *)a_malloc(dataLen);
-      memcpy(data,content,dataLen);
+      }
       *dataSize=dataLen;
-      return data;
+      return content;
    }
 
    /**

@@ -2940,17 +2940,18 @@ rtx mtcs_simplify_rtx_subreg (MtcsSimplifyRtx *self,machine_mode outermode, rtx 
 
 /* Make a SUBREG operation or equivalent if it folds.  */
 //原型 simplify_context::simplify_gen_subreg rtl.h simplify-rtx.cc
-rtx mtcs_simplify_rtx_gen_subreg (MtcsSimplifyRtx *self,machine_mode outermode, rtx op,machine_mode innermode,poly_uint64 byte)
+rtx mtcs_simplify_rtx_gen_subreg (MtcsSimplifyRtx *self,machine_mode outermode,
+      rtx op,machine_mode innermode,poly_uint64 byte)
 {
   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
   MtcsAsm *mtcsAsm=(MtcsAsm *)mtcs_target_get_asm(mtcsTarget);//DECL_RTL 变成DECL_RTL_AET 需要mtcsAsm
   MtcsRTL *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
 
-  n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_gen_subreg 00 outermode:%d innermode:%d byte:%d\n",outermode,innermode,byte);
-
   rtx newx;
   newx = mtcs_simplify_rtx_subreg(self,outermode, op, innermode, byte);
+  mtcs_print_rtl(stderr,newx);
+
   if (newx)
     return newx;
 
@@ -2964,8 +2965,9 @@ rtx mtcs_simplify_rtx_gen_subreg (MtcsSimplifyRtx *self,machine_mode outermode, 
       || GET_CODE (op) == CONST_VECTOR))
     return NULL_RTX;
 
-  if (mtcs_rtl_validate_subreg (mtcsRTL,outermode, innermode, op, byte))
-    return mtcs_rtl_gen_rtx_SUBREG (mtcsRTL,outermode, op, byte);
+  if (mtcs_rtl_validate_subreg (mtcsRTL,outermode, innermode, op, byte)){
+    return  mtcs_rtl_gen_rtx_SUBREG (mtcsRTL,outermode, op, byte);
+  }
 
   return NULL_RTX;
 }
@@ -5109,18 +5111,18 @@ rtx mtcs_simplify_rtx_relational_operation (MtcsSimplifyRtx *self,rtx_code code,
   MtcsRtlanal *mtcsRtlanal=mtcs_target_get_rtlanal(mtcsTarget);
 
   rtx tem, trueop0, trueop1;
-  n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 00 code:%d mode:%d cmp_mode:%d\n",code,mode,cmp_mode);
+  //n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 00 code:%d mode:%d cmp_mode:%d\n",code,mode,cmp_mode);
   if (cmp_mode == VOIDmode)
     cmp_mode = GET_MODE (op0);
   if (cmp_mode == VOIDmode)
     cmp_mode = GET_MODE (op1);
 
   tem = mtcs_simplify_rtx_const_relational_operation (self,code, cmp_mode, op0, op1);
-  n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 00aa mode:%d cmp_mode:%d tem:%p\n",mode,cmp_mode,tem);
+  //n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 00aa mode:%d cmp_mode:%d tem:%p\n",mode,cmp_mode,tem);
 
   if (tem)
     return relational_result (self,mode, cmp_mode, tem);
-  n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 11 mode:%d cmp_mode:%d\n",mode,cmp_mode);
+ // n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 11 mode:%d cmp_mode:%d\n",mode,cmp_mode);
 
   /* For the following tests, ensure const0_rtx is op1.  */
   if (mtcs_rtlanal_swap_commutative_operands_p/*!swap_commutative_operands_p*/(mtcsRtlanal, op0, op1)
@@ -5130,11 +5132,11 @@ rtx mtcs_simplify_rtx_relational_operation (MtcsSimplifyRtx *self,rtx_code code,
   /* If op0 is a compare, extract the comparison arguments from it.  */
   if (GET_CODE (op0) == COMPARE && op1 == const0_rtx)
     return mtcs_simplify_rtx_gen_relational (self,code, mode, VOIDmode,XEXP (op0, 0), XEXP (op0, 1));
-  n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 22 mode:%d cmp_mode:%d\n",mode,cmp_mode);
+ // n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 22 mode:%d cmp_mode:%d\n",mode,cmp_mode);
 
   if (mtcs_mode_get_class (mtcsMode,cmp_mode) == MODE_CC)
     return NULL_RTX;
-  n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 33 mode:%d cmp_mode:%d\n",mode,cmp_mode);
+ // n_debug("mtcssimplifyrtx.c mtcs_simplify_rtx_relational_operation 33 mode:%d cmp_mode:%d\n",mode,cmp_mode);
 
   trueop0 = mtcs_simplify_rtx_avoid_constant_pool_reference (self,op0);
   trueop1 = mtcs_simplify_rtx_avoid_constant_pool_reference (self,op1);

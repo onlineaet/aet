@@ -79,6 +79,7 @@
 static void mtcsVarInit(MtcsVar *self)
 {
    self->varArray=n_ptr_array_new();
+   self->recordSharedOutput=n_ptr_array_new();
 }
 
 static struct varpool_node *get(MtcsVar *self,tree decl)
@@ -493,7 +494,7 @@ void mtcs_var_assemble_variable (MtcsVar *self,tree decl, int top_level ATTRIBUT
    //重要方法 生成变量的 rtl 并且调用 targetm.encode_section_info 会给变量设 shared constant global区域。
 
    decl_rtl = mtcs_asm_decl_rtl/*!DECL_RTL*/(mtcsAsm,decl);
-   n_debug("mtcsvar.c assemble_variable 22 decl_rtl:\n");
+   n_debug("mtcsvar.c assemble_variable 22 decl_rtl:%p TREE_ASM_WRITTEN:%d\n",decl,TREE_ASM_WRITTEN (decl));
    mtcs_print_rtl(stderr,decl_rtl);
    TREE_ASM_WRITTEN (decl) = 1;
 
@@ -518,7 +519,8 @@ void mtcs_var_assemble_variable (MtcsVar *self,tree decl, int top_level ATTRIBUT
          mtcs_asm_output_constant_def_contents (mtcsAsm,symbol);
       return;
    }
-   n_debug("mtcsvar.c assemble_variable 33 DECL_SIZE (decl):%d decl:%p ALIGN:%d\n",DECL_SIZE (decl),decl,DECL_ALIGN (decl));
+   n_debug("mtcsvar.c assemble_variable 33 %p TREE_ASM_WRITTEN:%d DECL_SIZE (decl):%d decl:%p ALIGN:%d\n",
+         decl,TREE_ASM_WRITTEN (decl),DECL_SIZE (decl),decl,DECL_ALIGN (decl));
    /*!app_disable*/
    if(mtcsAsm->appDisableCallback)
       mtcsAsm->appDisableCallback(mtcsAsm,mtcsAsm->userData);
@@ -541,9 +543,10 @@ void mtcs_var_assemble_variable (MtcsVar *self,tree decl, int top_level ATTRIBUT
    mtcs_rtl_set_mem_align/*!set_mem_align*/(mtcsRTL,decl_rtl, DECL_ALIGN (decl));
 
    align = mtcs_asm_get_variable_align (mtcsAsm,decl);
-   n_debug("mtcsvar.c assemble_variable 44 align:%d TREE_PUBLIC (decl):%p\n",align,TREE_PUBLIC (decl));
+   n_debug("mtcsvar.c assemble_variable 44 %p align:%d TREE_PUBLIC (decl):%d\n",decl,align,TREE_PUBLIC (decl));
    if (TREE_PUBLIC (decl))
       mtcs_asm_maybe_assemble_visibility (mtcsAsm,decl);
+   n_debug("mtcsvar.c assemble_variable 44 xxx %p align:%d TREE_PUBLIC (decl):%d\n",decl,align,TREE_PUBLIC (decl));
 
    if (DECL_PRESERVE_P (decl)){
       n_debug("mtcsvar.c assemble_variable 44aa DECL_PRESERVE_P (decl):%p\n",DECL_PRESERVE_P (decl));
@@ -552,6 +555,8 @@ void mtcs_var_assemble_variable (MtcsVar *self,tree decl, int top_level ATTRIBUT
 
    /* First make the assembler name(s) global if appropriate.  */
    //重要方法，获取变量对应的区域, lcomm_section 对应的回调是 emit_local 在 emit_local调用 mtcsTarget->output_aligned_decl_local
+   n_debug("mtcsvar.c assemble_variable 44yy %p align:%d TREE_PUBLIC (decl):%d\n",decl,align,TREE_PUBLIC (decl));
+
    sect = mtcs_asm_get_variable_section (mtcsAsm,decl, false);
    if (TREE_PUBLIC (decl) && (sect->common.flags & SECTION_COMMON) == 0){
       n_debug("mtcsvar.c assemble_variable 44bb  call globalize_decl (decl)\n");
@@ -901,8 +906,8 @@ bool mtcs_var_output_variables (MtcsVar *self)
    /* There is a similar loop in output_in_order.  Please keep them in sync.  */
    FOR_EACH_VARIABLE (node){
       /* Handled in output_in_order.  */
-      n_debug("mtcsvar.c mtcs_var_output_variables 22 %s node:%p\n",
-            IDENTIFIER_POINTER(DECL_NAME(node->decl)),node);
+      n_debug("mtcsvar.c mtcs_var_output_variables 22 %s node:%p %p %d\n",
+            IDENTIFIER_POINTER(DECL_NAME(node->decl)),node,node->decl,TREE_ASM_WRITTEN (node->decl));
       if (node->no_reorder)
          continue;
       if (DECL_HARD_REGISTER (node->decl) || DECL_HAS_VALUE_EXPR_P (node->decl))
@@ -920,6 +925,38 @@ bool mtcs_var_output_variables (MtcsVar *self)
 }
 
 /*************输出本地shared变量---------------------------*/
+//与全局变量不同，输出在函数中的__shared__ 变量靠的是gimple_call <__internal_mtcs_shared_var, NULL, 0, 0>
+/**
+如下代码，
+public$ class$  Tool{
+   public$ static  __device__ void test1() {
+      __shared__ float shared_val[3];
+   }
+
+   public$ static  __device__ void test2() {
+         Tool.test1();
+   }
+};
+test1函数中  __shared__ float shared_val[3];转化为  gimple_call <__internal_mtcs_shared_var, NULL, 0, 0>
+test2函数中 调用 Tool.test1();进过gimple后，内联为 gimple_call <__internal_mtcs_shared_var, NULL, 0, 0>
+在mtcsfinal.c中 mtcsfinal.c
+final_scan_insn_1
+  -->mtcs_output_get_insn_template
+     -->output_352(ptx-insn-output.c)
+        -->mtcs_var_assemble_local_shared(mtcsvar.c)
+          -->assembleSharedDecl(mtcsvar.c)
+             -->assembleSharedNode
+                gcc_checking_assert (!TREE_ASM_WRITTEN (decl) && VAR_P (decl) && !DECL_HAS_VALUE_EXPR_P (decl));
+             断言 !TREE_ASM_WRITTEN 原因：gimple_call <__internal_mtcs_shared_var, NULL, 0, 0>执行了两次。
+             第一次 TREE_ASM_WRITTEN = 0 ,然后TREE_ASM_WRITTEN = 1
+
+处理如下rtl
+(insn 5 2 8 2 (unspec_volatile:SI [
+            (const_int 0 [0])
+        ] PTX_UNSPECV_MTCS_LOCAL_SHARED) "/home/sns/workspace/ai/src/debug/ai0.c":98:24 352 {mtcs_shared}
+     (nil))
+ *
+ */
 
 /**
  * 向 MtcsParser 查询 decl对应提升的id号
@@ -949,14 +986,14 @@ static char *assembleSharedVariable (MtcsVar *self,tree decl,int dont_output_dat
    /* Emulated TLS had better not get this far.  */
    gcc_checking_assert (mtcsTarget->have_tls || !DECL_THREAD_LOCAL_P (decl));
    self->last_assemble_variable_decl = 0;
-   n_debug("mtcsvar.c assemble_variable 00\n");
+   n_debug("mtcsvar.c assembleSharedVariable 00\n");
 
    /* Do nothing for global register variables.  */
    if (DECL_RTL_SET_P (decl) && REG_P (mtcs_asm_decl_rtl/*!DECL_RTL*/(mtcsAsm,decl))){
       TREE_ASM_WRITTEN (decl) = 1;
       return NULL;
    }
-   n_debug("mtcsvar.c assemble_variable 11 DECL_SIZE (decl):%d\n",DECL_SIZE (decl));
+   n_debug("mtcsvar.c assembleSharedVariable 11 DECL_SIZE (decl):%d\n",DECL_SIZE (decl));
 
    /* The first declaration of a variable that comes through this function
    decides whether it is global (in C, has external linkage)
@@ -968,19 +1005,19 @@ static char *assembleSharedVariable (MtcsVar *self,tree decl,int dont_output_dat
    ASM_WRITTEN.  */
    //重要方法 生成变量的 rtl 并且调用 targetm.encode_section_info 会给变量设 shared constant global区域。
    decl_rtl = mtcs_asm_decl_rtl/*!DECL_RTL*/(mtcsAsm,decl);
-   n_debug("mtcsvar.c assemble_variable 22 decl_rtl:\n");
+   n_debug("mtcsvar.c assembleSharedVariable 22 decl_rtl:\n");
    mtcs_print_rtl(stderr,decl_rtl);
    TREE_ASM_WRITTEN (decl) = 1;
    gcc_assert (MEM_P (decl_rtl));
    gcc_assert (GET_CODE (XEXP (decl_rtl, 0)) == SYMBOL_REF);
    symbol = XEXP (decl_rtl, 0);
-   n_debug("mtcsvar.c assemble_variable 33 DECL_SIZE (decl):%d\n",DECL_SIZE (decl));
+   n_debug("mtcsvar.c assembleSharedVariable 33 DECL_SIZE (decl):%d\n",DECL_SIZE (decl));
    name = XSTR (symbol, 0);
    /* Compute the alignment of this data.  */
    mtcs_asm_align_variable (mtcsAsm,decl, dont_output_data);
    mtcs_rtl_set_mem_align/*!set_mem_align*/(mtcsRTL,decl_rtl, DECL_ALIGN (decl));
    align = mtcs_asm_get_variable_align (mtcsAsm,decl);
-   n_debug("mtcsvar.c assemble_variable 44 align:%d TREE_PUBLIC (decl):%p\n",align,TREE_PUBLIC (decl));
+   n_debug("mtcsvar.c assembleSharedVariable 44 align:%d TREE_PUBLIC (decl):%p\n",align,TREE_PUBLIC (decl));
    unsigned HOST_WIDE_INT size, rounded;
    size = tree_to_uhwi (DECL_SIZE_UNIT (decl));
 
@@ -1008,7 +1045,6 @@ static char *assembleSharedNode (MtcsVar *self,varpool_node *node)
    bool in_other_partition=node->in_other_partition;
    if (node->alias)
       return NULL;
-
    /* Constant pool is output from RTL land when the reference
    survive till this level.  */
    if (DECL_IN_CONSTANT_POOL (decl) && TREE_ASM_WRITTEN (decl))
@@ -1024,7 +1060,6 @@ static char *assembleSharedNode (MtcsVar *self,varpool_node *node)
    /* Hard register vars do not need to be output.  */
    if (DECL_HARD_REGISTER (decl))
       return NULL;
-
    gcc_checking_assert (!TREE_ASM_WRITTEN (decl) && VAR_P (decl) && !DECL_HAS_VALUE_EXPR_P (decl));
 
    if (!in_other_partition && !DECL_EXTERNAL (decl)){
@@ -1046,12 +1081,12 @@ static char * assembleSharedDecl(MtcsVar *self,varpool_node *promoteNode)
    varpool_node *node;
    FOR_EACH_VARIABLE (node){
       /* Handled in output_in_order.  */
-      n_debug("mtcsvar.c mtcs_var_output_variables 22 %s\n",IDENTIFIER_POINTER(DECL_NAME(node->decl)));
+      n_debug("mtcsvar.c assembleSharedDecl 22 %s\n",IDENTIFIER_POINTER(DECL_NAME(node->decl)));
       if (node->no_reorder)
          continue;
       if (DECL_HARD_REGISTER (node->decl) || DECL_HAS_VALUE_EXPR_P (node->decl))
          continue;
-      n_debug("mtcsvar.c mtcs_var_output_variables 33 %s definition:%d\n",IDENTIFIER_POINTER(DECL_NAME(node->decl)),node->definition);
+      n_debug("mtcsvar.c assembleSharedDecl 33 %s definition:%d\n",IDENTIFIER_POINTER(DECL_NAME(node->decl)),node->definition);
       if(node==promoteNode){
          if (!node->definition)
             n_error("mtcsvar.c 局部shared变量 definition应该为1 %s",IDENTIFIER_POINTER(DECL_NAME(node->decl)));
@@ -1061,16 +1096,35 @@ static char * assembleSharedDecl(MtcsVar *self,varpool_node *promoteNode)
    return NULL;
 }
 
+typedef struct _RecordSharedOutput
+{
+   tree belongFunction;
+   int id;
+}RecordSharedOutput;
+
+static nboolean findSharedOutput(MtcsVar *self,tree fndecl,int id)
+{
+   int i;
+   for(i=0;i<self->recordSharedOutput->len;i++){
+      RecordSharedOutput *item = n_ptr_array_index(self->recordSharedOutput,i);
+      if(item->belongFunction == fndecl && item->id == id)
+         return TRUE;
+   }
+   return FALSE;
+}
+
 /**
  * 在函数中的源代码
  * int __shared__ evtx;
  * 转为汇编代码 .shared .align 4 .u32 evtx.0[1];
+ * 由ptx-insn-output.c调用，在生成gimple_call <__internal_mtcs_shared_var, NULL, 0, 0>
+ * 同一个 promoteId会出现多次，这种情况发生在内联
  */
 char  *mtcs_var_assemble_local_shared(MtcsVar *self,int promoteId)
 {
    int len=self->varArray->len;
    n_debug("mtcs_var_assemble_local_shared 00 prmoteId:%d len:%d\n",promoteId,len);
-
+   gcc_assert(current_function_decl);
    int i;
    for(i=0;i<len;i++){
       MtcsVarNode *item=(MtcsVarNode *)n_ptr_array_index(self->varArray,i);
@@ -1080,6 +1134,15 @@ char  *mtcs_var_assemble_local_shared(MtcsVar *self,int promoteId)
       if(id==promoteId){
          n_debug("mtcs_var_assemble_local_shared 11 找到了 promoteId 对应的全局变量 name:%s decl:%p\n",node->name(),node->decl);
          item->promoteId = id;
+         if(findSharedOutput(self,current_function_decl,id))
+            return "";
+         //重点，否则在报错，同一个var可以多次输出
+         if(TREE_ASM_WRITTEN (node->decl))
+            TREE_ASM_WRITTEN (node->decl) = 0;
+         RecordSharedOutput *out=n_slice_new(RecordSharedOutput);
+         out->belongFunction = current_function_decl;
+         out->id = id;
+         n_ptr_array_add(self->recordSharedOutput,out);
          return assembleSharedDecl(self,node);
       }
    }

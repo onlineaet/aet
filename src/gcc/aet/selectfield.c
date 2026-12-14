@@ -71,7 +71,8 @@ static void replaceFunctionPointer(CandidateFunc *candidate,vec<tree, va_gc> *ex
     int i;
     for(i=0;i<candidate->funcPointerCount;i++){
        int index=candidate->funcPointers[i].paramNum;
-       n_debug("select_field_replace_func_pointer:替换函数指针实参%d %d %d\n",index,exprlist->length(),candidate->funcPointerCount);
+       n_debug("select_field_replace_func_pointer:替换函数指针实参%d %d %d\n",
+             index,exprlist->length(),candidate->funcPointerCount);
        exprlist->ordered_remove(index);//把self参数移走
        vec_safe_insert (exprlist, index, candidate->funcPointers[i].result);
     }
@@ -134,7 +135,6 @@ static CandidateFunc *createCandidate()
    return candidate;
 }
 
-
 static CandidateFunc *cloneCand(CandidateFunc *src)
 {
    if(src==NULL)
@@ -194,7 +194,6 @@ static int getParams(tree funcType,int *varargs)
    for (tree al = TYPE_ARG_TYPES (funcType); al; al = TREE_CHAIN (al)){
       tree type=TREE_VALUE(al);
       if(type == void_type_node){
-         //printf("有void_type_node count:%d\n",count);
          *varargs=0;
          break;
       }
@@ -209,14 +208,11 @@ static int getParams(tree funcType,int *varargs)
  */
 static CandidateFunc * filterGoodFunc(NList *okList)
 {
-   if(n_list_length(okList)==0){
-      n_debug("filterGoodFunc 没有匹配的函数!!! ");
+   if(n_list_length(okList)==0)
       return NULL;
-   }
+
    if(n_list_length(okList)==1){
       CandidateFunc *cand=(CandidateFunc *)n_list_nth_data(okList,0);
-      n_debug("找到了声明的函数 成功匹配参数，只有一个 xxx decl code:%s name:%s ",
-            cand->classFunc->orgiName,cand->classFunc->mangleFunName);
       return cand;
    }else{
       CandidateFunc *first=(CandidateFunc *)n_list_nth_data(okList,0);
@@ -250,7 +246,6 @@ static CandidateFunc *findBest(CandidateFunc **arrays,int count,ClassName *class
    return findBest(arrays,count,&info->parentName);
 }
 
-
 /**
  *找出warnCount是一样的，并且从子类开始找到父类
  */
@@ -283,7 +278,6 @@ static CandidateFunc *getBest(NPtrArray *selectArray,ClassName *className)
 }
 
 ///////////////////-----------------------以下是选取类中的静态函数------------------------
-
 /**
  * 创建一个在选取类函数给函数指针赋值时出现的错误信息。
  */
@@ -347,16 +341,9 @@ static CandidateFunc * checkStaticFuncParam(SelectField *self,location_t loc,Cla
    tree  funcType = TREE_TYPE (selectedField);
    int rightCount=getParams(funcType,&rightVarargs);
    int leftCount=getParams(lhsFunctionType,&leftVarargs);
-   if(rightCount!=leftCount){
-       printf("右边参数个数:%d 左边参数个数:%d 不等！！！\n",rightCount,leftCount);
-   }
-   if(rightVarargs)
-       n_debug("selectfield.c checkStaticFuncParam 开始匹配参数 decl code:%s name:%s 是否有可变参数：%d ",
-                        get_tree_code_name(TREE_CODE(decl)),IDENTIFIER_POINTER(DECL_NAME(decl)),rightVarargs);
    tree value=build_unary_op (loc, ADDR_EXPR, decl, false);
    mark_exp_read (value);
    value= func_param_compare(self,loc,lhs,value,NULL_TREE);
-
    if(value==error_mark_node){
       n_debug("selectfield.c checkStaticFuncParam 不能匹配参数 decl code:%s name:%s 错误数:%d warn:%d",
               get_tree_code_name(TREE_CODE(decl)),IDENTIFIER_POINTER(DECL_NAME(decl)),
@@ -414,7 +401,6 @@ static CandidateFunc *getStaticFuncFromClass(SelectField *self,location_t loc,Cl
       if(strcmp(item->orgiName,orgiFuncName))
          continue;
       //查找语句
-      //printf("selectfield.c getStaticFuncFromClass index:%d %s orgiFuncName:%s field?:%p\n", i,className->sysName,orgiFuncName,item->fieldDecl);
       tree decl=NULL_TREE;
       if(aet_utils_valid_tree(item->fieldDecl)){
          decl=item->fieldDecl;
@@ -427,9 +413,8 @@ static CandidateFunc *getStaticFuncFromClass(SelectField *self,location_t loc,Cl
          candidate->sysName=n_strdup(className->sysName);
          int paramNum=0;
          int ok=func_pointer_check(lhs,decl,&paramNum);//aet检查函数指针与右值的返回值和参数是否匹配。
-         //printf("selectfield.c func_pointer_check ok:%d\n",ok);
          if(ok!=0){
-            printf("selectfield.c getStaticFuncFromClass index:%d %s orgiFuncName:%s field?:%p 函数指针参数aet比较:%d\n",
+            n_debug("selectfield.c getStaticFuncFromClass index:%d %s orgiFuncName:%s field?:%p 函数指针参数aet比较:%d\n",
                      i,className->sysName,orgiFuncName,item->fieldDecl,ok);
             if(errors!=NULL){
                FuncPointerErrorInfo *errInfo=createErrorInfoForFuncPointer(ok,className->sysName,item,paramNum,lhs);
@@ -454,52 +439,48 @@ static CandidateFunc *getStaticFuncFromClass(SelectField *self,location_t loc,Cl
    return result;
 }
 
-static CandidateFunc *getSelectedStaticFunc(SelectField *self,location_t loc,ClassName *className,char *orgiFuncName,tree lhs,FuncPointerError *errors)
+static CandidateFunc *getSelectedStaticFunc(SelectField *self,location_t loc,
+      ClassName *className,char *orgiFuncName,tree lhs,FuncPointerError *errors)
 {
-    if(className==NULL || orgiFuncName==NULL || className->sysName==NULL)
-        return NULL;
-     NList *okList=NULL;
-     //printf("getSelectedStaticFunc 00 类名：%s 函数名：%s\n",className->sysName,orgiFuncName);
-     CandidateFunc *candidate=getStaticFuncFromClass(self,loc,className,orgiFuncName,lhs,errors);
-     if(candidate!=NULL){
-        if(candidate->warn==0){
-            //printf("getSelectedStaticFunc 找到没有警告的函数，直接返回。%s %s\n",className->sysName,orgiFuncName);
-            return candidate;
-        }
-        okList=n_list_append(okList,candidate);
-     }
+   if(className==NULL || orgiFuncName==NULL || className->sysName==NULL)
+      return NULL;
+   NList *okList=NULL;
+   CandidateFunc *candidate=getStaticFuncFromClass(self,loc,className,orgiFuncName,lhs,errors);
+   if(candidate!=NULL){
+      if(candidate->warn==0)
+         return candidate;
+      okList=n_list_append(okList,candidate);
+   }
 
    //如果是field要加入指针，否则访问不到
-    ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
-    int i;
-    for(i=0;i<info->ifaceCount;i++){
-       ClassName *iface=&info->ifaces[i];
-       n_debug("getSelectedStaticFunc 11 在类%s中的接口%s中找方法。函数名：%s",className->sysName,iface->sysName,orgiFuncName);
-       CandidateFunc *ifaceCandidate=getStaticFuncFromClass(self,loc,iface,orgiFuncName,lhs,errors);
-       n_debug("getSelectedStaticFunc 22 在类%s中的接口%s中找方法。函数名：%s",className->sysName,iface->sysName,orgiFuncName);
-       if(ifaceCandidate!=NULL){
-          if(candidate->warn==0){
-             // printf("getSelectedStaticFunc 接口 找到没有警告的函数，直接返回。%s %s\n",className->sysName,orgiFuncName);
-              n_list_free_full(okList,freeCandidate_cb);
-              return ifaceCandidate;
-          }
-          okList=n_list_append(okList,ifaceCandidate);
-       }
-    }
-    okList = removeZeroAsNullPoiner(okList);
-    CandidateFunc *okCand=filterGoodFunc(okList);
-    CandidateFunc *result=cloneCand(okCand);
-    n_list_free_full(okList,freeCandidate_cb);
-    return result;
+   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   int i;
+   for(i=0;i<info->ifaceCount;i++){
+      ClassName *iface=&info->ifaces[i];
+      n_debug("getSelectedStaticFunc 11 在类%s中的接口%s中找方法。函数名：%s",className->sysName,iface->sysName,orgiFuncName);
+      CandidateFunc *ifaceCandidate=getStaticFuncFromClass(self,loc,iface,orgiFuncName,lhs,errors);
+      if(ifaceCandidate!=NULL){
+         if(candidate->warn==0){
+            n_list_free_full(okList,freeCandidate_cb);
+            return ifaceCandidate;
+         }
+         okList=n_list_append(okList,ifaceCandidate);
+      }
+   }
+   okList = removeZeroAsNullPoiner(okList);
+   CandidateFunc *okCand=filterGoodFunc(okList);
+   CandidateFunc *result=cloneCand(okCand);
+   n_list_free_full(okList,freeCandidate_cb);
+   return result;
 }
 
 
 static void selectGoodStaticFunc(SelectField *self,location_t loc,ClassName *className,char *orgiFuncName,
                                       tree lhs,NPtrArray *selectedArray,FuncPointerError *errors)
 {
-   if(className==NULL || orgiFuncName==NULL || className->sysName==NULL){
+   if(className==NULL || orgiFuncName==NULL || className->sysName==NULL)
       return;
-   }
+
    CandidateFunc *result=getSelectedStaticFunc(self,loc,className,orgiFuncName,lhs,errors);
    if(result!=NULL){
       if(result->warn==0){
@@ -512,8 +493,8 @@ static void selectGoodStaticFunc(SelectField *self,location_t loc,ClassName *cla
    ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
    if(info==NULL)
       return;
-   n_debug("selectGoodStaticFunc 当前类%s找候选函数:%p，递归的向父类%s再找。",
-         className->sysName,result,info->parentName.sysName);
+   //n_debug("selectGoodStaticFunc 当前类%s找候选函数:%p，递归的向父类%s再找。",
+         //className->sysName,result,info->parentName.sysName);
    selectGoodStaticFunc(self,loc,&info->parentName,orgiFuncName,lhs,selectedArray,errors);
 }
 
@@ -867,6 +848,18 @@ static tree testParam(SelectField *self,location_t loc, vec<location_t> arg_loc,
    return ret;
 }
 
+static void printParams( vec<tree, va_gc> *params)
+{
+   if(!params)
+      return;
+   int ix;
+   tree arg;
+   for (ix = 0; params->iterate (ix, &arg); ++ix){
+      n_debug("selectfield.c printParams 有参数 %d %p \n",ix,arg);
+      aet_print_tree(arg);
+   }
+}
+
 static CandidateFunc * checkCallParam(SelectField *self,ClassFunc *func,tree decl,
         vec<tree, va_gc> *exprlist,vec<tree, va_gc> *origtypes,
         vec<location_t> arg_loc,location_t expr_loc,int ctorStaticOrNoramlFuncType,FuncPointerError *errors,
@@ -884,6 +877,7 @@ static CandidateFunc * checkCallParam(SelectField *self,ClassFunc *func,tree dec
       }
       count++;
    }
+
    //跳过FuncGenParmInfo info 形参 在泛型函数中abc(Abc *self,FuncGenParmInfoinfo,....);aet_check_funcs_param会判断是否要跳过参数
    if(ctorStaticOrNoramlFuncType==STATIC_FUNC){
       if(exprlist && count!=exprlist->length()){
@@ -952,9 +946,9 @@ static CandidateFunc *getFuncFromClass(SelectField *self,ClassName *className,
       if(strcmp(item->orgiName,orgiFuncName))
          continue;
       //查找语句
-      n_debug("getFuncFromClass index:%d %s allscope:%d orgiFuncName:%s field?:%d item->fromImplDefine:%p generics:%p",
-            i,className->sysName,allscope,orgiFuncName,
-            aet_utils_valid_tree(item->fieldDecl),item->fromImplDefine,generics);
+//      n_debug("getFuncFromClass index:%d %s allscope:%d orgiFuncName:%s field?:%d item->fromImplDefine:%p generics:%p",
+//            i,className->sysName,allscope,orgiFuncName,
+//            aet_utils_valid_tree(item->fieldDecl),item->fromImplDefine,generics);
       tree decl=NULL_TREE;
       if(allscope){
          if(aet_utils_valid_tree(item->fieldDecl)){
@@ -1009,7 +1003,7 @@ static CandidateFunc *selectFuncByLocal(SelectField *self,ClassName *className,
    if(className==NULL || orgiFuncName==NULL || className->sysName==NULL)
       return NULL;
    NList *okList=NULL;
-   n_debug("select_field_get_func 00 类名：%s 函数名：%s generics:%p",className->sysName,orgiFuncName,generics);
+   //n_debug("select_field_get_func 00 类名：%s 函数名：%s generics:%p",className->sysName,orgiFuncName,generics);
    NPtrArray *funcArray=func_mgr_get_funcs(func_mgr_get(),className);
    if(funcArray!=NULL && funcArray->len>0){
       CandidateFunc *candidate=getFuncFromClass(self,className,orgiFuncName,exprlist,origtypes,arg_loc,
@@ -1027,13 +1021,13 @@ static CandidateFunc *selectFuncByLocal(SelectField *self,ClassName *className,
    int i;
    for(i=0;i<info->ifaceCount;i++){
       ClassName *iface=&info->ifaces[i];
-      n_debug("getSelectedFunc 11 在类%s中的接口%s中找方法。函数名：%s",className->sysName,iface->sysName,orgiFuncName);
+     // n_debug("getSelectedFunc 11 在类%s中的接口%s中找方法。函数名：%s",className->sysName,iface->sysName,orgiFuncName);
       NPtrArray *funcArray=func_mgr_get_funcs(func_mgr_get(),iface);
       if(funcArray==NULL || funcArray->len==0)
          continue;
       CandidateFunc *ifaceCandidate=getFuncFromClass(self,iface,orgiFuncName,exprlist,origtypes,arg_loc,expr_loc,
       allscope,generics,funcArray,NORMAL_FUNC,errors);
-      n_debug("getSelectedFunc 22 在类%s中的接口%s中找方法。函数名：%s",className->sysName,iface->sysName,orgiFuncName);
+      //n_debug("getSelectedFunc 22 在类%s中的接口%s中找方法。函数名：%s",className->sysName,iface->sysName,orgiFuncName);
       if(ifaceCandidate!=NULL){
          ifaceCandidate->implSysName=n_strdup(className->sysName);//接口由那个类实现的
          if(ifaceCandidate->warn==0){
@@ -1058,7 +1052,7 @@ static void selectFuncByRecursion(SelectField *self,ClassName *className,
 {
    if(className==NULL || orgiName==NULL || className->sysName==NULL)
       return;
-   n_debug("selectfield.c selectFuncByRecursion generics:%p orgiFuncName:%s\n",generics,orgiName);
+   //n_debug("selectfield.c selectFuncByRecursion generics:%p orgiFuncName:%s\n",generics,orgiName);
    CandidateFunc *result=selectFuncByLocal(self,className,orgiName,exprlist,
          origtypes,arg_loc,expr_loc,allscope,generics,errors);
    if(result!=NULL){
@@ -1072,9 +1066,9 @@ static void selectFuncByRecursion(SelectField *self,ClassName *className,
    ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
    if(info==NULL)
       return;
-   n_debug("当前类%s找不到匹配的函数，递归的向父类再找。classInfo:%p",className->sysName,info);
+   //n_debug("当前类%s找不到匹配的函数，递归的向父类再找。classInfo:%p",className->sysName,info);
    selectFuncByRecursion(self,&info->parentName,orgiName,exprlist,origtypes,arg_loc,expr_loc,
-         allscope,generics,selectedArray,errors);
+         FALSE/*!allscope 父类强制改为FALSE*/,generics,selectedArray,errors);
 }
 
 /**
@@ -1088,8 +1082,6 @@ CandidateFunc *select_field_get_func(SelectField *self,ClassName *className,
     FuncPointerError *localError=NULL;
      if(errors!=NULL)
         localError=(FuncPointerError *)n_slice_new0(FuncPointerError);
-     n_debug("selectfield.c select_field_get_func generics:%p orgiFuncName:%s\n",generics,orgiFuncName);
-
      CandidateFunc *candidate=selectFuncByLocal(self,className,orgiFuncName,
            exprlist,origtypes,arg_loc,expr_loc,allscope,generics,localError);
      replaceFunctionPointer(candidate,exprlist);
@@ -1147,7 +1139,7 @@ CandidateFunc *select_field_get_ctor_func(SelectField *self,ClassName *className
    CandidateFunc *candidate= getFuncFromClass(self,
          className,className->userName,exprlist,origtypes,arg_loc,expr_loc,FALSE,generic,
          ctorFuncArray,CTOR_FUNC,localError);
-   n_debug("select_field_get_ctor_func 最终选择 ----candidate:%p\n",candidate);
+   //n_debug("select_field_get_ctor_func 最终选择 ----candidate:%p\n",candidate);
    replaceFunctionPointer(candidate,exprlist);
    if(errors!=NULL)
       *errors=localError;
@@ -1168,7 +1160,7 @@ CandidateFunc *select_field_get_static_func(SelectField *self,ClassName *classNa
    FuncPointerError *localError=NULL;
    if(errors!=NULL)
       localError=(FuncPointerError *)n_slice_new0(FuncPointerError);
-   n_debug("select_field_get_static_func 00 %s %s",className->sysName,orgiFuncName);
+   //n_debug("select_field_get_static_func 00 %s %s",className->sysName,orgiFuncName);
    CandidateFunc *candidate=getFuncFromClass(self,
          className,orgiFuncName,exprlist,origtypes,arg_loc,expr_loc,FALSE,NULL,staticArray,STATIC_FUNC,localError);
    //如果是field要加入指针，否则访问不到
@@ -1192,7 +1184,7 @@ CandidateFunc *select_field_get_implicitly_static_func(SelectField *self,ClassNa
    FuncPointerError *localError=NULL;
    if(errors!=NULL)
       localError=(FuncPointerError *)n_slice_new0(FuncPointerError);
-   n_debug("select_field_get_static_func %s %s",className->sysName,orgiFuncName);
+   //n_debug("select_field_get_static_func %s %s",className->sysName,orgiFuncName);
    CandidateFunc *candidate=getFuncFromClass(self,
          className,orgiFuncName,exprlist,origtypes,arg_loc,expr_loc, FALSE,NULL,staticArray,IMPLICITLY_FUNC,localError);
    //如果是field要加入指针，否则访问不到
@@ -1205,25 +1197,26 @@ CandidateFunc *select_field_get_implicitly_static_func(SelectField *self,ClassNa
 /**
  * 获取隐藏的函数,调用者在implicitlycall.c中，不需要处理在选择过程中出现的错误。
  */
-CandidateFunc *select_field_get_implicitly_func(SelectField *self,ClassName *className,char *orgiFuncName,vec<tree, va_gc> *exprlist,
-        vec<tree, va_gc> *origtypes,vec<location_t> arg_loc,location_t expr_loc,GenericModel *generics,FuncPointerError **errors)
+CandidateFunc *select_field_get_implicitly_func(SelectField *self,ClassName *className,
+      char *orgiFuncName,vec<tree, va_gc> *exprlist,
+        vec<tree, va_gc> *origtypes,vec<location_t> arg_loc,
+        location_t expr_loc,GenericModel *generics,FuncPointerError **errors)
 {
-     if(className==NULL || orgiFuncName==NULL || className->sysName==NULL)
-        return NULL;
-     NPtrArray *funcArray=func_mgr_get_funcs(func_mgr_get(),className);
-     if(funcArray==NULL || funcArray->len==0)
-        return NULL;
-     FuncPointerError *localError=NULL;
-     if(errors!=NULL)
-       localError=(FuncPointerError *)n_slice_new0(FuncPointerError);
-     CandidateFunc *candidate=getFuncFromClass(self,className,orgiFuncName,exprlist,origtypes,arg_loc,expr_loc,
-                                                          FALSE,generics,funcArray,IMPLICITLY_FUNC,localError);
-     replaceFunctionPointer(candidate,exprlist);
-     if(errors!=NULL)
-        *errors=localError;
-     return candidate;
+   if(className==NULL || orgiFuncName==NULL || className->sysName==NULL)
+      return NULL;
+   NPtrArray *funcArray=func_mgr_get_funcs(func_mgr_get(),className);
+   if(funcArray==NULL || funcArray->len==0)
+      return NULL;
+   FuncPointerError *localError=NULL;
+   if(errors!=NULL)
+   localError=(FuncPointerError *)n_slice_new0(FuncPointerError);
+   CandidateFunc *candidate=getFuncFromClass(self,className,orgiFuncName,exprlist,origtypes,arg_loc,expr_loc,
+          FALSE,generics,funcArray,IMPLICITLY_FUNC,localError);
+   replaceFunctionPointer(candidate,exprlist);
+   if(errors!=NULL)
+      *errors=localError;
+   return candidate;
 }
-
 
 void   select_field_free_candidate(CandidateFunc *candidate)
 {
@@ -1325,44 +1318,42 @@ void  select_field_printf_func_pointer_error(FuncPointerError *funcPointerError)
 nboolean select_field_match_outside_function(SelectField *self,tree funcdecl,vec<tree, va_gc> *exprList,
       vec<tree, va_gc> *origtypes,vec<location_t> arg_loc,location_t expr_loc)
 {
-      tree  funcType = TREE_TYPE (funcdecl);
-      int count=0;
-      int varargs_p = 1;
-      for (tree al = TYPE_ARG_TYPES (funcType); al; al = TREE_CHAIN (al)){
-           tree type=TREE_VALUE(al);
-           if(type == void_type_node){
-               //n_debug("有void_type_node count:%d 函数名:%s",count,IDENTIFIER_POINTER(DECL_NAME(decl)));
-               varargs_p=0;
-               break;
-           }
-           count++;
+   tree  funcType = TREE_TYPE (funcdecl);
+   int count=0;
+   int varargs_p = 1;
+   for (tree al = TYPE_ARG_TYPES (funcType); al; al = TREE_CHAIN (al)){
+      tree type=TREE_VALUE(al);
+      if(type == void_type_node){
+         //n_debug("有void_type_node count:%d 函数名:%s",count,IDENTIFIER_POINTER(DECL_NAME(decl)));
+         varargs_p=0;
+         break;
       }
-      if(varargs_p)
-         return TRUE;
-      int expListCount=exprList==NULL?0:exprList->length();
-       if(count!=expListCount)
-         return FALSE;
-      tree value=funcdecl;
-      char *fn=IDENTIFIER_POINTER(DECL_NAME(funcdecl));
-      mark_exp_read (value);
-      value= testParam (self,expr_loc, arg_loc, value,exprList, origtypes,NULL,NULL);
-      if(value==error_mark_node){
-          n_debug("---checkCallParam 不能匹配参数 decl code:%s name:%s ",
-                  get_tree_code_name(TREE_CODE(funcdecl)),IDENTIFIER_POINTER(DECL_NAME(funcdecl)));
-          return FALSE;
-
-       }else{
-          n_debug("xxxcheckCallParam 有错误吗? decl code:%s name:%s 错误数:%d warn:%d ",
-                get_tree_code_name(TREE_CODE(funcdecl)),IDENTIFIER_POINTER(DECL_NAME(funcdecl)),
-                self->checkCallback->error,self->checkCallback->warn);
-          if(self->checkCallback->error!=0){
-             n_debug("参数不正确----- :%d\n",self->checkCallback->error);
-            return FALSE;
-         }
-      }
+      count++;
+   }
+   if(varargs_p)
       return TRUE;
+   int expListCount=exprList==NULL?0:exprList->length();
+   if(count!=expListCount)
+      return FALSE;
+   tree value=funcdecl;
+   char *fn=IDENTIFIER_POINTER(DECL_NAME(funcdecl));
+   mark_exp_read (value);
+   value= testParam (self,expr_loc, arg_loc, value,exprList, origtypes,NULL,NULL);
+   if(value==error_mark_node){
+      n_debug("---checkCallParam 不能匹配参数 decl code:%s name:%s ",
+         get_tree_code_name(TREE_CODE(funcdecl)),IDENTIFIER_POINTER(DECL_NAME(funcdecl)));
+      return FALSE;
+   }else{
+//      n_debug("xxxcheckCallParam 有错误吗? decl code:%s name:%s 错误数:%d warn:%d ",
+//      get_tree_code_name(TREE_CODE(funcdecl)),IDENTIFIER_POINTER(DECL_NAME(funcdecl)),
+//      self->checkCallback->error,self->checkCallback->warn);
+      if(self->checkCallback->error!=0){
+         n_debug("参数不正确----- :%d\n",self->checkCallback->error);
+         return FALSE;
+      }
+   }
+   return TRUE;
 }
-
 
 SelectField *select_field_get()
 {

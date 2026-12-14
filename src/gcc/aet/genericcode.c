@@ -97,6 +97,11 @@ static void genericCodeInit(GenericCode *self)
 
 }
 
+static int file_exists (const char *name)
+{
+  return access (name, R_OK) == 0;
+}
+
 static GenericInfo *getGenericInfo(NPtrArray *array,char *sysName)
 {
    int i;
@@ -788,7 +793,9 @@ static char * createFinalCodes( NPtrArray *compileFileArray,char *parentPath)
          n_string_append(codes,"}\n");
       }
       //printf("源文件的代码:%s\n%s\n",cf->fileName,codes->str);
-
+      //如果ofile不存在，生成二次编译文件
+      //如果 saveFile不存在生成二次编译文件
+      //如果ofile的文件时间大于saveFile的时间生成二次编译文件
       char saveFile[256];
       sprintf(saveFile,"%s/%s_%d.o",parentPath,GENERIC_BLOCK_FILE_NAME,i);
       FILE *fp=fopen(saveFile,"w");
@@ -854,18 +861,16 @@ void generic_code_create_block_codes(GenericCode *self,char *objectRootPath)
    //这是与aetcollect的协议 在ifaceimpl.c中也有类似
    sprintf(saveFile,"%s/%s",objectRootPath,AET_GENERIC_BLOCK_FWGB_FILE_LIST);
    n_debug("generic_code_create_block_codes 11 saveFile:%s\n",saveFile);
-
    NPtrArray *graphArray=generic_graph_files_graph(generic_graph_get());
-   //没有genericobj对象
+   //当前项目中没有genericobj对象，清除块文件列表
    if(!graphArray || graphArray->len==0){
       remove(saveFile);
       return;
    }
 
    n_debug("generic_code_create_block_codes 11aa graphArray:%d\n",graphArray->len);
-
    NPtrArray *genInfoArray=block_mgr_get_output_generic_info(block_mgr_get());
-   //没有泛型块
+   //当前项目中没有genericobj对象，清除块文件列表
    if(genInfoArray==NULL || genInfoArray->len==0){
       remove(saveFile);
       return;
@@ -1200,3 +1205,40 @@ GenericCode *generic_code_get()
    return singleton;
 }
 
+/**
+ * 存在 AET_GENERIC_BLOCK_FWGB_FILE_LIST文件中的格式如下：
+ * "%s,%s,%s\n",blockFile,cf->fileName,cf->oFile);
+ */
+int generic_code_get_seond_compile_file (char *objectRootPath,char **ret)
+{
+   char fileName[256];
+   //这是与aetcollect的协议 在ifaceimpl.c中也有类似
+   sprintf(fileName,"%s/%s",objectRootPath,AET_GENERIC_BLOCK_FWGB_FILE_LIST);
+   if(!file_exists(fileName)){
+      //printf("compileGeneric 第二次编译的文件不存在 %s\n",fileName);
+      return 0;
+   }
+   FILE *fp=fopen(fileName,"r");
+   char buffer[1024*10];
+   int rev = fread(buffer,1,1024*10,fp);
+   fclose(fp);
+   if(rev<=0)
+      return 0;
+   buffer[rev] = '\0';
+   char **items=n_strsplit(buffer,"\n",-1);
+   int len = n_strv_length(items);
+   int i;
+   int count = 0;
+   for(i=0;i<len;i++){
+      if(items[i] && strlen(items[i])>0){
+         char *b=strstr(items[i],",");
+         b=b+1;
+         char *c = strstr(b,",");
+         int len=strlen(b)-strlen(c);
+         char *nn = xstrndup(b,len);
+         ret[count++]=nn;
+      }
+   }
+   free(items);
+   return count;
+}

@@ -110,7 +110,7 @@ static int fillLink(tree call,NString *linkStr,nboolean tailed)
    }else if(TREE_CODE(call)==COMPONENT_REF){
       tree field=TREE_OPERAND (call, 1);
       if(!DECL_NAME(field)){
-         printf("在classutil.c fillLink() TREE_CODE(call)==COMPONENT_REF field没有名字。\n");
+         //printf("在classutil.c fillLink() TREE_CODE(call)==COMPONENT_REF field没有名字。\n");
          name=NULL;
       }else{
          name=IDENTIFIER_POINTER(DECL_NAME(field));
@@ -172,7 +172,7 @@ int class_util_has_nameless_call(tree value)
              result=r;
     }
     if(n_log_is_debug()){
-       n_debug("class_util_has_nameless_call 调用链:result:%d\n%s\n",result,linkStr->str);
+       //n_debug("class_util_has_nameless_call 调用链:result:%d\n%s\n",result,linkStr->str);
        n_string_free(linkStr,TRUE);
     }
     n_ptr_array_unref(array);
@@ -194,7 +194,7 @@ int class_util_get_nameless_call_link(tree value,NPtrArray *array)
          result=r;
    }
    if(n_log_is_debug()){
-      n_debug("class_util_has_nameless_call 调用链:result:%d\n%s\n",result,linkStr->str);
+      //n_debug("class_util_get_nameless_call_link 调用链:result:%d\n%s\n",result,linkStr->str);
       n_string_free(linkStr,TRUE);
    }
    return result;
@@ -1068,6 +1068,21 @@ tree class_util_build_unref_call(location_t loc, tree decl)
    tree fntype = TREE_TYPE(TREE_TYPE(fn));          // 真正的函数类型
    tree ret_type = TREE_TYPE(fntype);               // 通常是 void
    tree args[1] = { obj };
+   tree cleanup_expr = build_call_array_loc(loc, ret_type, fn, 1, args);
+   return cleanup_expr;
+}
+
+tree class_util_build_unref_call_for_device(location_t loc, tree decl)
+{
+   ClassInfo *info = class_mgr_get_class_info_by_type(class_mgr_get(),TREE_TYPE(decl));
+   ClassFunc *unrefFunc = func_mgr_get_device_unref(func_mgr_get(),&info->className);
+   if(!unrefFunc)
+      return NULL_TREE;
+   tree deref = build_indirect_ref (loc, decl, RO_ARROW);
+   tree fn = build_component_ref(loc, deref,  DECL_NAME(unrefFunc->fieldDecl),loc,loc);
+   tree fntype = TREE_TYPE(TREE_TYPE(fn));          // 真正的函数类型
+   tree ret_type = TREE_TYPE(fntype);               // 通常是 void
+   tree args[1] = { decl };
    tree cleanup_expr = build_call_array_loc(loc, ret_type, fn, 1, args);
    return cleanup_expr;
 }

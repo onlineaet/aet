@@ -48,13 +48,9 @@ struct _ClassPermission
    nboolean running;//正在运行，等待分析完类和域后，重置为FALSE;
 };
 
-
-
-
 ClassPermission    *class_permission_new();
 ClassPermissionType class_permission_get_permission_type(ClassPermission *self,char *sysClassName,ClassType classType);
 void                class_permission_reset(ClassPermission *self);
-nboolean            class_permission_set_field(ClassPermission *self,tree decls,ClassName *className);
 
 FieldDecorate       class_permission_try_parser(ClassPermission *self,int classType);
 void                class_permission_set_decorate(ClassPermission *self,FieldDecorate *dr);

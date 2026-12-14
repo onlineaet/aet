@@ -89,6 +89,7 @@ static void mtcsBuilinTreeInit(MtcsBuiltinTree *self)
 
    self->createBuiltinFuncs = FALSE;
    self->createInternalFuncs=FALSE;
+   self->sharedFndecl = NULL_TREE;
 }
 
 typedef struct _InternalFuncData
@@ -99,8 +100,8 @@ typedef struct _InternalFuncData
 
 /**
  * 在函数内声明共享变量 __shared__ int xxxx;
- *  解析时创建内建函数 __internal_mtcs_shared_var 的调用该调用生成的汇编是：
- *   .shared .align 4 .u32 _ZZ9helloCUDAPfE6texvar_0
+ * 解析时创建内建函数 __internal_mtcs_shared_var 该调用生成的汇编是：
+ * .shared .align 4 .u32 _ZZ9helloCUDAPfE6texvar_0
  *
  */
 static InternalFuncData internalCollects[]={
@@ -151,6 +152,8 @@ static tree createDimFunc()
 //id 每个id唯一的对应声明共享变量
 tree mtcs_builtin_tree_create_shared_fndecl(MtcsBuiltinTree *self)
 {
+   if(self->sharedFndecl)
+      return self->sharedFndecl;
    InternalFuncData data= internalCollects[INTERNAL_CODE_SHARED_VAR-MTCS_INTERNAL_FN_CODE_START];
    tree param_type_list = NULL;
    //第一个参数 类型是 int
@@ -173,6 +176,7 @@ tree mtcs_builtin_tree_create_shared_fndecl(MtcsBuiltinTree *self)
    tree_function_decl &fn = FUNCTION_DECL_CHECK (fndecl)->function_decl;
    fn.built_in_class = NOT_BUILT_IN;
    fn.function_code = data.code;
+   self->sharedFndecl = fndecl;
    return fndecl;
 }
 

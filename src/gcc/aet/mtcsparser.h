@@ -56,7 +56,10 @@ MtcsParser *mtcs_parser_get();
 
 void       mtcs_parser_enter_function_body(MtcsParser *self);
 void       mtcs_parser_exit_function_body(MtcsParser *self);
-nboolean   mtcs_parser_is_compiling(MtcsParser *self);
+static inline nboolean    mtcs_parser_is_compiling(MtcsParser *self)
+{
+   return self->enterFuncBody > 0;
+}
 void       mtcs_parser_ast_end(MtcsParser *self);
 char      *mtcs_parser_add_buitlins_tree(MtcsParser *self);
 //如果是mtcs内部变量，比如 matDim,unitDim,unitIdx,threadIdx(nvptx中的gridDim blockIdx,blockDim,threadIdx)

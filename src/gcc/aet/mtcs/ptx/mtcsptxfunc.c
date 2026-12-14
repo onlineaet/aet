@@ -71,6 +71,9 @@
 
 //原型 init_machine_status function.h
 static void *initMachineStatus_cb(MtcsFunc *mtcsFunc);
+//原型 static void write_fn_proto_1 nvptx.cc
+static char *write_fn_proto_1 (MtcsPtxFunc *self, const char *name,
+      const_tree decl, bool force_public,nboolean mathreplace);
 
 static nuint treeHash_cb(nconstpointer v)
 {
@@ -213,48 +216,48 @@ static HOST_WIDE_INT initialEliminationOffset_cb(MtcsFunc *self,int from, int to
 
 static void mtcsPtxFuncInit(MtcsPtxFunc *self)
 {
-    MtcsFunc *mtcsFunc=(MtcsFunc *)self;
-    MtcsRtlData *mtcsRtlData=mtcs_func_get_rtl_data(mtcsFunc);
-    mtcs_func_set_frame_grows_downward(mtcsFunc,PTX_FRAME_GROWS_DOWNWARD);//原型 FRAME_GROWS_DOWNWARD
-    mtcs_func_set_stack_grows_downward(mtcsFunc,PTX_STACK_GROWS_DOWNWARD); //原型 STACK_GROWS_DOWNWARD
-    mtcs_func_set_args_grows_downward(mtcsFunc,0);//原型 ARGS_GROWS_DOWNWARD default.h gcn.h
-    mtcs_func_set_stack_boundary(mtcsFunc,PTX_STACK_BOUNDARY);// //原型 STACK_BOUNDARY
-    mtcs_func_set_preferred_stack_boundary(mtcsFunc,PTX_STACK_BOUNDARY);//原型 #define PREFERRED_STACK_BOUNDARY STACK_BOUNDARY
-    mtcs_func_set_incoming_stack_boundary(mtcsFunc,PTX_STACK_BOUNDARY);//原型 #define INCOMING_STACK_BOUNDARY PREFERRED_STACK_BOUNDARY
-    mtcs_func_set_function_boundary(mtcsFunc,PTX_FUNCTION_BOUNDARY);//原型 #define FUNCTION_BOUNDARY 32
-    mtcs_func_set_stack_pointer_offset(mtcsFunc,0);///原型 STACK_POINTER_OFFSET #define STACK_POINTER_OFFSET    0 defaults.h
-    mtcsFunc->is_support_stack_alignment=isSupportStackAlignment_cb;
-    mtcsFunc->get_max_support_stack_alignment=getMaxSupportStackAlignment_cb;
-    //原型 STACK_DYNAMIC_OFFSET (FNDECL) function.cc
-    //INCOMING_REG_PARM_STACK_SPACE 在平台定义依赖 REG_PARM_STACK_SPACE nvptx没有定义 所以不需要实现在INCOMING_REG_PARM_STACK_SPACE下的 STACK_DYNAMIC_OFFSET
-    mtcsFunc->get_stack_dynamic_offset=getStackDynamicOffset_cb;
-    //原型 #ifndef STACK_CHECK_PROTECT
-    mtcsFunc->get_stack_check_protect=getStackCheckProtect_cb;
-    //原型 #ifndef STACK_OLD_CHECK_PROTECT
-    mtcsFunc->get_stack_old_check_protect=getStackOldCheckProtect_cb;
-    //原型 #ifndef STACK_CHECK_MOVING_SP
-    mtcsFunc->get_stack_check_moving_sp=getStackCheckMovingSp_cb;
-    //原型 init_machine_status function.h
-    mtcsFunc->init_machine_status=initMachineStatus_cb;
-    //原型 #define FUNCTION_ARG_REGNO_P(r) 0
-    mtcsFunc->is_function_arg_regno=isFunctionArgRegno_cb;
-    //原型 FIRST_PARM_OFFSET host=0 nvptx=0
-    mtcsFunc->get_first_parm_offset=getFirstParmOffset_cb;
-    //原型 #define FRAME_POINTER_CFA_OFFSET(FNDECL) ((void)(FNDECL), 0)
-    mtcsFunc->get_frame_pointer_cfa_offset=getFramePointerCfaOffset_cb;
-    //原型 #define EPILOGUE_USES(REG) false defaults.h
-    mtcsFunc->epilogue_uses=epilogueUses_cb;
-    //原型 #define INITIAL_ELIMINATION_OFFSET(FROM, TO, OFFSET)
-    mtcsFunc->initial_elimination_offset=initialEliminationOffset_cb;
+   MtcsFunc *mtcsFunc=(MtcsFunc *)self;
+   MtcsRtlData *mtcsRtlData=mtcs_func_get_rtl_data(mtcsFunc);
+   mtcs_func_set_frame_grows_downward(mtcsFunc,PTX_FRAME_GROWS_DOWNWARD);//原型 FRAME_GROWS_DOWNWARD
+   mtcs_func_set_stack_grows_downward(mtcsFunc,PTX_STACK_GROWS_DOWNWARD); //原型 STACK_GROWS_DOWNWARD
+   mtcs_func_set_args_grows_downward(mtcsFunc,0);//原型 ARGS_GROWS_DOWNWARD default.h gcn.h
+   mtcs_func_set_stack_boundary(mtcsFunc,PTX_STACK_BOUNDARY);// //原型 STACK_BOUNDARY
+   mtcs_func_set_preferred_stack_boundary(mtcsFunc,PTX_STACK_BOUNDARY);//原型 #define PREFERRED_STACK_BOUNDARY STACK_BOUNDARY
+   mtcs_func_set_incoming_stack_boundary(mtcsFunc,PTX_STACK_BOUNDARY);//原型 #define INCOMING_STACK_BOUNDARY PREFERRED_STACK_BOUNDARY
+   mtcs_func_set_function_boundary(mtcsFunc,PTX_FUNCTION_BOUNDARY);//原型 #define FUNCTION_BOUNDARY 32
+   mtcs_func_set_stack_pointer_offset(mtcsFunc,0);///原型 STACK_POINTER_OFFSET #define STACK_POINTER_OFFSET    0 defaults.h
+   mtcsFunc->is_support_stack_alignment=isSupportStackAlignment_cb;
+   mtcsFunc->get_max_support_stack_alignment=getMaxSupportStackAlignment_cb;
+   //原型 STACK_DYNAMIC_OFFSET (FNDECL) function.cc
+   //INCOMING_REG_PARM_STACK_SPACE 在平台定义依赖 REG_PARM_STACK_SPACE nvptx没有定义 所以不需要实现在INCOMING_REG_PARM_STACK_SPACE下的 STACK_DYNAMIC_OFFSET
+   mtcsFunc->get_stack_dynamic_offset=getStackDynamicOffset_cb;
+   //原型 #ifndef STACK_CHECK_PROTECT
+   mtcsFunc->get_stack_check_protect=getStackCheckProtect_cb;
+   //原型 #ifndef STACK_OLD_CHECK_PROTECT
+   mtcsFunc->get_stack_old_check_protect=getStackOldCheckProtect_cb;
+   //原型 #ifndef STACK_CHECK_MOVING_SP
+   mtcsFunc->get_stack_check_moving_sp=getStackCheckMovingSp_cb;
+   //原型 init_machine_status function.h
+   mtcsFunc->init_machine_status=initMachineStatus_cb;
+   //原型 #define FUNCTION_ARG_REGNO_P(r) 0
+   mtcsFunc->is_function_arg_regno=isFunctionArgRegno_cb;
+   //原型 FIRST_PARM_OFFSET host=0 nvptx=0
+   mtcsFunc->get_first_parm_offset=getFirstParmOffset_cb;
+   //原型 #define FRAME_POINTER_CFA_OFFSET(FNDECL) ((void)(FNDECL), 0)
+   mtcsFunc->get_frame_pointer_cfa_offset=getFramePointerCfaOffset_cb;
+   //原型 #define EPILOGUE_USES(REG) false defaults.h
+   mtcsFunc->epilogue_uses=epilogueUses_cb;
+   //原型 #define INITIAL_ELIMINATION_OFFSET(FROM, TO, OFFSET)
+   mtcsFunc->initial_elimination_offset=initialEliminationOffset_cb;
 
-    mtcs_func_set_accumulate_outgoing_args(mtcsFunc,PTX_ACCUMULATE_OUTGOING_ARGS);
-    mtcs_func_set_parm_boundary(mtcsFunc,PTX_PARM_BOUNDARY);
-    mtcs_func_set_stack_push_code(mtcsFunc,PRE_DEC);//原型 STACK_PUSH_CODE default.h
-    mtcs_func_set_stack_check_probe_interval_exp(mtcsFunc,12);//原型 #define STACK_CHECK_PROBE_INTERVAL_EXP 12 defaults.h
-    mtcs_func_set_exit_ignore_stack(mtcsFunc,0); //原型 #define EXIT_IGNORE_STACK 0 defaults.h host=1
-    self->declared_fndecls_htab = n_hash_table_new_full(treeHash_cb,treeHashEqual_cb,NULL, NULL);
-    self->needed_fndecls_htab = n_hash_table_new_full (treeHash_cb, treeHashEqual_cb,NULL, NULL);
-    self->declared_libfuncs_htab = n_hash_table_new_full (libfuncHash_cb, libfuncHashEqual_cb,NULL, NULL);
+   mtcs_func_set_accumulate_outgoing_args(mtcsFunc,PTX_ACCUMULATE_OUTGOING_ARGS);
+   mtcs_func_set_parm_boundary(mtcsFunc,PTX_PARM_BOUNDARY);
+   mtcs_func_set_stack_push_code(mtcsFunc,PRE_DEC);//原型 STACK_PUSH_CODE default.h
+   mtcs_func_set_stack_check_probe_interval_exp(mtcsFunc,12);//原型 #define STACK_CHECK_PROBE_INTERVAL_EXP 12 defaults.h
+   mtcs_func_set_exit_ignore_stack(mtcsFunc,0); //原型 #define EXIT_IGNORE_STACK 0 defaults.h host=1
+   self->declared_fndecls_htab = n_hash_table_new_full(treeHash_cb,treeHashEqual_cb,NULL, NULL);
+   self->needed_fndecls_htab = n_hash_table_new_full (treeHash_cb, treeHashEqual_cb,NULL, NULL);
+   self->declared_libfuncs_htab = n_hash_table_new_full (libfuncHash_cb, libfuncHashEqual_cb,NULL, NULL);
 }
 
 
@@ -436,7 +439,6 @@ void mtcs_ptx_func_record_fndecl (MtcsPtxFunc *self,tree decl)
    MtcsPtx *mtcsPtx=(MtcsPtx *)mtcsTarget;
    NString *strs=mtcsPtx->func_decls;
    n_debug("mtcsptxfunc.c -----nvptx.cc -----19-- void nvptx_record_fndecl (tree decl)\n");
-   aet_print_tree(decl);
    /*!
    tree *slot = self->declared_fndecls_htab->find_slot (decl, INSERT);
    if (*slot == NULL){
@@ -465,7 +467,7 @@ char *mtcs_ptx_func_write_fn_proto (MtcsPtxFunc *self,const char *name, const_tr
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsPtx *mtcsPtx=(MtcsPtx*)mtcsTarget;
-
+   char *old = name;
    n_debug("mtcsptxfunc.c -----nvptx.cc -----81-- write_fn_proto name:%s force_public:%d\n",name,force_public);
    const char *replacement = mtcs_ptx_get_replace_function_name(mtcsPtx,name);
    char *replaced_dots = NULL;
@@ -480,10 +482,14 @@ char *mtcs_ptx_func_write_fn_proto (MtcsPtxFunc *self,const char *name, const_tr
    if (name[0] == '*')
       name++;
 
-  // if (is_defn)
    /* Emit a declaration.  The PTX assembler gets upset without it. 发出声明。如果没有它，PTX 汇编器就会出错 */
-    //  mtcs_ptx_func_write_fn_proto_1 (self,strs, false,   name, decl, force_public);
-   char *ret= mtcs_ptx_func_write_fn_proto_1 (self,name, decl, force_public);
+   char *ret = NULL;
+   if(old!=name && DECL_EXTERNAL (decl) && mtcs_ptx_math_is_map_name(mtcsPtx->mtcsPtxMath,old,name)){
+      n_debug("mtcsptxfunc.c -----nvptx.cc -----81cc 映射到了数据函数库:%s %s\n",old,name);
+      ret= write_fn_proto_1 (self,name, decl, force_public,TRUE);
+   }else{
+      ret= write_fn_proto_1 (self,name, decl, force_public,FALSE);
+   }
    if (replaced_dots)
       XDELETE (replaced_dots);
    return ret;
@@ -568,7 +574,6 @@ bool mtcs_ptx_func_write_return_type (MtcsPtxFunc *self,NString *strs, bool for_
       mode = promote_return (self,mode);
 
    mtcs_ptx_func_write_return_mode (self,strs, for_proto, mode);
-
    return return_in_mem;
 }
 
@@ -600,13 +605,14 @@ static bool mtcs_stdarg_p (const_tree fntype)
 //原型 static void write_fn_proto_1 nvptx.cc
 //生成 "// BEGIN GLOBAL FUNCTION DEF: _Z8TestMtcs7setDataEPN8TestMtcsEPf$cuda$0"
 //    ".visible .entry _Z8TestMtcs7setDataEPN8TestMtcsEPf$cuda$0 (.param.u64 %in_ar0, .param.u64 %in_ar1);"
-char *mtcs_ptx_func_write_fn_proto_1 (MtcsPtxFunc *self, const char *name, const_tree decl, bool force_public)
+static char *write_fn_proto_1 (MtcsPtxFunc *self,const char *name,
+      const_tree decl, bool force_public,nboolean mathreplace)
 {
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsTree *mtcsTree=mtcs_target_get_tree(mtcsTarget);
    MtcsPtx *mtcsPtx = (MtcsPtx *)mtcsTarget;
-   n_debug("mtcsptxfunc.c -----nvptx.cc -----52-- void write_fn_proto_1 force_public:%d\n",force_public);
+   n_debug("mtcsptxfunc.c -----nvptx.cc -----52-- void write_fn_proto_1 force_public:%d name:%s\n",force_public,name);
    MtcsPtxAsm *mtcsPtxAsm=(MtcsPtxAsm *)mtcs_target_get_asm(mtcsTarget);
    char *ret=mtcs_ptx_asm_get_func_decl_asm(mtcsPtxAsm,name);
    if(ret)
@@ -615,16 +621,13 @@ char *mtcs_ptx_func_write_fn_proto_1 (MtcsPtxFunc *self, const char *name, const
 
    /* PTX declaration.  */
    if (DECL_EXTERNAL (decl))
-      // s << ".extern ";
       n_string_append(str,".extern ");
    else if (TREE_PUBLIC (decl) || force_public)
       // s << (DECL_WEAK (decl) ? ".weak " : ".visible ");
       n_string_append(str,(DECL_WEAK (decl) ? ".weak " : ".visible "));
 
-   //s << (write_as_kernel (DECL_ATTRIBUTES (decl)) ? ".entry " : ".func ");
    n_string_append(str,write_as_kernel(decl) ? ".entry " : ".func ");
-   n_debug("mtcsptxfunc.c -----nvptx.cc -----52bb-- DECL_EXTERNAL (decl):%d (TREE_PUBLIC (decl) || force_public):%d %s\n",
-         DECL_EXTERNAL (decl),(TREE_PUBLIC (decl) || force_public),str->str);
+
    tree fntype = TREE_TYPE (decl);
    tree result_type = TREE_TYPE (fntype);
 
@@ -647,16 +650,27 @@ char *mtcs_ptx_func_write_fn_proto_1 (MtcsPtxFunc *self, const char *name, const
             break;
       }
 
+  // NString *returnStr=n_string_new("");
    /* Declare the result.  */
-   bool return_in_mem = mtcs_ptx_func_write_return_type (self,str, true, result_type);
-   n_debug("mtcsptxfunc.c -----nvptx.cc -----52cc-- return_in_mem:%d not_atomic_weak_arg:%d %s\n",
-         return_in_mem,not_atomic_weak_arg,str->str);
+   bool return_in_mem  = false;
+   if(mathreplace){//说明引用了外部数据库中的函数，需要替换参数类型和返回值类型
+      NString *replace=n_string_new("");
+      return_in_mem = mtcs_ptx_func_write_return_type (self,replace, true, result_type);
+      mtcs_ptx_math_replace_return(mtcsPtx->mtcsPtxMath,name,replace);
+      n_string_append(str,replace->str);
+      n_string_free(replace,TRUE);
+   }else
+     return_in_mem = mtcs_ptx_func_write_return_type (self,str, true, result_type);
+
+
    n_string_append(str,name);//写入函数名
    int argno = 0;
-
    /* Emit argument list.  */
    if (return_in_mem)
-      argno = mtcs_ptx_func_write_arg_type (self,str, -1, argno, mtcs_ptr_type_node, true);
+       argno = mtcs_ptx_func_write_arg_type (self,str, -1, argno, mtcs_ptr_type_node, true);
+
+   n_debug("mtcsptxfunc.c -----nvptx.cc -----52aa return_in_mem:%d not_atomic_weak_arg:%d %s\n",
+         return_in_mem,not_atomic_weak_arg,str->str);
 
    /* We get:
    NULL in TYPE_ARG_TYPES, for old-style functions
@@ -669,31 +683,36 @@ char *mtcs_ptx_func_write_fn_proto_1 (MtcsPtxFunc *self, const char *name, const
       args = DECL_ARGUMENTS (decl);
       prototyped = false;
    }
-   n_debug("mtcsptxfunc.c -----nvptx.cc -----52dd-- 写入参数 %s fntype:%p result_type:%p stdarg_p (fntype):%d %d\n",
-         str->str,fntype,result_type,stdarg_p (fntype),mtcs_stdarg_p (fntype));
 
    for (; args; args = TREE_CHAIN (args), not_atomic_weak_arg--){
       tree type = prototyped ? TREE_VALUE (args) : TREE_TYPE (args);
-      n_debug("mtcsptxfunc.c -----nvptx.cc -----52ee--not_atomic_weak_arg:%d 写入参数 %s\n",not_atomic_weak_arg,str->str);
+      n_debug("mtcsptxfunc.c -----nvptx.cc -----52bb not_atomic_weak_arg:%d 写入参数 %s\n",not_atomic_weak_arg,str->str);
 
-      if (not_atomic_weak_arg)
-         argno = mtcs_ptx_func_write_arg_type (self,str, -1, argno, type, prototyped);
-      else
+      if (not_atomic_weak_arg){
+         if(mathreplace){
+            NString *replace=n_string_new("");
+            argno = mtcs_ptx_func_write_arg_type (self,replace, -1, argno, type, prototyped);
+            mtcs_ptx_math_replace_return(mtcsPtx->mtcsPtxMath,name,replace);
+            n_string_append(str,replace->str);
+            n_string_free(replace,TRUE);
+         }else
+            argno = mtcs_ptx_func_write_arg_type (self,str, -1, argno, type, prototyped);
+      }else
          gcc_assert (TREE_CODE (type) == BOOLEAN_TYPE);
    }
 
    if (stdarg_p (fntype)){
-      n_debug("mtcsptxfunc.c -----nvptx.cc -----52ff--not_atomic_weak_arg:%d 写入参数 %s\n",not_atomic_weak_arg,str->str);
+      n_debug("mtcsptxfunc.c -----nvptx.cc -----52cc stdarg_p (fntype)  %s\n",str->str);
       argno = mtcs_ptx_func_write_arg_type (self,str, -1, argno, mtcs_ptr_type_node, true);
    }
 
    if (DECL_STATIC_CHAIN (decl)){
-      n_debug("mtcsptxfunc.c -----nvptx.cc -----52gg--not_atomic_weak_arg:%d 写入参数 %s\n",not_atomic_weak_arg,str->str);
+      n_debug("mtcsptxfunc.c -----nvptx.cc -----52dd DECL_STATIC_CHAIN (decl) %s\n",str->str);
       argno = mtcs_ptx_func_write_arg_type (self,str, -1, argno, mtcs_ptr_type_node, true);
    }
 
    if (argno < 2 && strcmp (name, "main") == 0){
-      n_debug("mtcsptxfunc.c -----nvptx.cc -----52hh--argno:%d 写入参数 %s\n",argno,str->str);
+      n_debug("mtcsptxfunc.c -----nvptx.cc -----52ee argno < 2 && strcmp (name,main) == 0 %s\n",str->str);
       if (argno == 0)
          argno = mtcs_ptx_func_write_arg_type (self,str, -1, argno, integer_type_node, true);
       if (argno == 1)
@@ -702,13 +721,10 @@ char *mtcs_ptx_func_write_fn_proto_1 (MtcsPtxFunc *self, const char *name, const
 
    if (argno)
       n_string_append(str,")");//发射参数结束
-   n_debug("mtcsptxfunc.c -----nvptx.cc -----52ii-- 函数到asm结束 %s\n",str->str);
+   n_debug("mtcsptxfunc.c -----nvptx.cc -----52ff 函数到asm结束 %s\n",str->str);
    mtcs_ptx_asm_add_func_decl_asm(mtcsPtxAsm,name,str,DECL_EXTERNAL (decl));
    return str->str;
-
 }
-
-
 
 /* Process function parameter TYPE to emit one or more PTX
    arguments. S, FOR_REG and ARGNO as for write_arg_mode.  PROTOTYPED
@@ -804,15 +820,14 @@ void mtcs_ptx_func_maybe_record_fnsym  (MtcsPtxFunc *self,rtx sym)
  */
 void mtcs_ptx_func_file_end(MtcsPtxFunc *self)
 {
-     NHashTableIter iter;
-     npointer key, value;
-     n_hash_table_iter_init(&iter, self->needed_fndecls_htab);
-     while (n_hash_table_iter_next(&iter, &key, &value)) {
-        tree decl = (tree)value;
-        mtcs_ptx_func_record_fndecl(self,decl);
-    }
+   NHashTableIter iter;
+   npointer key, value;
+   n_hash_table_iter_init(&iter, self->needed_fndecls_htab);
+   while (n_hash_table_iter_next(&iter, &key, &value)) {
+      tree decl = (tree)value;
+      mtcs_ptx_func_record_fndecl(self,decl);
+   }
 }
-
 
 MtcsPtxFunc *mtcs_ptx_func_new(MtcsMode *mtcsMode)
 {

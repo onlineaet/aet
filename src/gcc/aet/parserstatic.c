@@ -68,24 +68,6 @@ static void parserStaticInit(ParserStatic *self)
 }
 
 /**
- * 全局变量定义
- * 在c文件函数、struct和union外定义在类中声明的静态变量
- * 如:
- * class$ Abc{
- *   static int INFO=5
- * };
- * int AObject.INFO=5;
- */
-
-static void checkAtInterface(ClassName *className,tree decl)
-{
-	ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
-	if(class_info_is_interface(info) && TREE_CODE(decl)==FUNCTION_DECL){
-		error_at(input_location,"接口%qs不能声明静态函数%qD！",className->userName,decl);
-	}
-}
-
-/**
  * 编历 struct c_declarator *declarator 在数组的维度
  * 如果是变量，看是否有初始值，如果有并且是常数，替换
  */
@@ -133,9 +115,6 @@ void parser_static_replace_dimension(ParserStatic *self,struct c_declarator *dec
 static void aet_finish_function (location_t end_loc)
 {
    tree fndecl = current_function_decl;
-
-   //  if (c_dialect_objc ())
-   //    objc_finish_function ();
 
    if (TREE_CODE (fndecl) == FUNCTION_DECL  && targetm.calls.promote_prototypes (TREE_TYPE (fndecl))){
       tree args = DECL_ARGUMENTS (fndecl);
@@ -277,16 +256,13 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
    bool have_attrs=false;
    location_t here= c_parser_peek_token (parser)->location;
    specs->storage_class = csc_extern;
-   n_debug("静态声明分析 00:把static改成 csc_extern specs->inline_p :%d const:%d file:%s",specs->inline_p ,specs->const_p,in_fnames[0]);
+   //n_debug("静态声明分析 00:把static改成 csc_extern specs->inline_p :%d const:%d file:%s",specs->inline_p ,specs->const_p,in_fnames[0]);
    /* Try to detect an unknown type name when we have "A B" or "A *B".  */
    if (c_parser_peek_token (parser)->type == CPP_NAME   && c_parser_peek_token (parser)->id_kind == C_ID_ID
    && (c_parser_peek_2nd_token (parser)->type == CPP_NAME || c_parser_peek_2nd_token (parser)->type == CPP_MULT)
    && !lookup_name (c_parser_peek_token (parser)->value)){
-
       tree name = c_parser_peek_token (parser)->value;
       n_warning("静态声明分析 11：一般不到这里 A B\" or \"A *B");
-      aet_print_token(c_parser_peek_token (parser));
-
       /* Issue a warning about NAME being an unknown type name, perhaps
       with some kind of hint.
       If the user forgot a "struct" etc, suggest inserting
@@ -329,7 +305,7 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
    }
 
    if (c_parser_next_token_is (parser, CPP_SEMICOLON)){
-      n_debug("静态声明分析 22:下一个是分号吗：是的： ");
+      //n_debug("静态声明分析 22:下一个是分号吗：是的： ");
       if (specs->typespec_kind == ctsk_none  && attribute_fallthrough_p (specs->attrs)){
          pedwarn (here, OPT_Wattributes,"%<fallthrough%> attribute at top level");
       }else if (!(have_attrs && specs->non_std_attrs_seen_p))
@@ -360,7 +336,7 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
    specs->attrs = NULL_TREE;
    int testcount=0;
    while (true){
-      n_debug("静态声明分析 44: 在这里分析声明符： count:%d ", testcount++);
+      //n_debug("静态声明分析 44: 在这里分析声明符： count:%d ", testcount++);
       struct c_declarator *declarator;
       bool dummy = false;
       /* Declaring either one or more declarators (in which case we
@@ -383,11 +359,10 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
          tree asm_name = NULL_TREE;
          tree postfix_attrs = NULL_TREE;
          if (!diagnosed_no_specs && !specs->declspecs_seen_p){
-            n_debug("静态声明分析 66： count:%d ", testcount);
             diagnosed_no_specs = true;
             pedwarn (here, 0, "data definition has no type or storage class");
          }
-         n_debug("静态声明分析 77： count:%d declarator:%p ", testcount,declarator);
+         //n_debug("静态声明分析 77： count:%d declarator:%p ", testcount,declarator);
          /* Having seen a data definition, there cannot now be a
          function definition.  */
          if (c_parser_next_token_is_keyword (parser, RID_ASM)){
@@ -395,7 +370,6 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
             return;
          }
          if (c_parser_next_token_is_keyword (parser, RID_ATTRIBUTE)){
-            n_debug("静态声明分析 88： count:%d ", testcount);
             error_at (here, "不能有attributes should be specified before the declarator in a function definition");
             aet_parser_c_parser_skip_to_end_of_block_or_statement
                /*!c_parser_skip_to_end_of_block_or_statement*/(self->parser);
@@ -444,9 +418,6 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
          }else{//c_parser_next_token_is (parser, CPP_EQ) 声明符右边不是等号
             n_debug("静态声明分析 101 start_decl 构建完整的 fun 函数声明语句的树结构 specs中有int"
                   "声明说明符树 declarator有fun及参数的树 count:%d structTree:%p", testcount,structTree);
-            aet_print_tree(postfix_attrs);
-            aet_print_tree(all_prefix_attrs);
-
             nboolean  isFuncOk=func_mgr_change_static_func_decl(func_mgr_get(),
                   declarator,className,structTree,all_prefix_attrs);
             nboolean isStaticVarDecl=FALSE;
@@ -462,7 +433,7 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
                /* Find the innermost declarator that is neither cdk_id   nor cdk_attrs.  */
                const struct c_declarator *decl = declarator;
                const struct c_declarator *last_non_id_attrs = NULL;
-               n_debug("静态声明分析 102： count:%d ", testcount);
+               //n_debug("静态声明分析 102： count:%d ", testcount);
                while (decl)
                   switch (decl->kind){
                      case cdk_array:
@@ -492,10 +463,11 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
                n_debug("static  external=%d\n", DECL_EXTERNAL(d));
                n_debug("static  static=%d\n", TREE_STATIC(d));
                n_debug("static  context=%p\n", DECL_CONTEXT(d));
-               //checkAtInterface(className,d);
                if(isFuncOk){
-                  func_mgr_set_static_func_decl(func_mgr_get(),d,className,FALSE);
-                  func_mgr_set_static_func_premission(func_mgr_get(),className,d,permi,isFinal);
+//                  TREE_PUBLIC(d) = 0;
+//                  DECL_EXTERNAL(d) = 0;
+//                  TREE_STATIC(d) = 1;
+                  func_mgr_set_static_func_decl(func_mgr_get(),d,className,permi,isFinal,FALSE);
                   if(self->tqrgetIntrinsicFunc)
                      self->tqrgetIntrinsicFunc(d,self->userData);
                }
@@ -539,7 +511,6 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
       nboolean  isFuncOk=func_mgr_change_static_func_decl(func_mgr_get(),
             declarator,className,structTree,all_prefix_attrs);
       n_debug("静态声明分析 108： 分析函数定义 count:%d declarator:%p isFuncOk:%d ",testcount,declarator,isFuncOk);
-      aet_print_tree(all_prefix_attrs);
       if (!start_function (specs, declarator, all_prefix_attrs)){
          n_debug("静态声明分析 109：函数定义出错了 count:%d declarator:%p ", testcount,declarator);
          gcc_assert (!c_parser_next_token_is (parser, CPP_SEMICOLON));
@@ -582,15 +553,18 @@ static void parser_var_or_fun_declaration(ParserStatic *self,struct c_declspecs 
       DECL_STRUCT_FUNCTION (current_function_decl)->function_start_locus= startloc;
       location_t endloc = startloc;
       n_debug("静态声明分析 114：对函数内部的复合语句进行分析 count:%d declarator:%p ", testcount,declarator);
-      aet_print_token(c_parser_peek_token(parser));
       fnbody = aet_parser_c_parser_compound_statement/*!c_c_parser_compound_statement*/(self->parser, &endloc);
       tree fndecl = current_function_decl;
       if (fnbody)
          add_stmt (fnbody);
+      n_debug("static ---name----%s\n", IDENTIFIER_POINTER(DECL_NAME(current_function_decl)));
+      n_debug("static  public=%d\n", TREE_PUBLIC(current_function_decl));
+      n_debug("static  external=%d\n", DECL_EXTERNAL(current_function_decl));
+      n_debug("static  static=%d\n", TREE_STATIC(current_function_decl));
+      n_debug("static  context=%p\n", DECL_CONTEXT(current_function_decl));
       aet_finish_function/*!finish_function*/(endloc);
       if(isFuncOk){
-         func_mgr_set_static_func_decl(func_mgr_get(),fndecl,className,TRUE);
-         func_mgr_set_static_func_premission(func_mgr_get(),className,fndecl,permi,isFinal);
+         func_mgr_set_static_func_decl(func_mgr_get(),fndecl,className,permi,isFinal,TRUE);
          if(func_mgr_is_mtcs_func(func_mgr_get(),fndecl))
              mtcs_parser_exit_function_body(mtcs_parser_get());
       }
@@ -611,74 +585,6 @@ tree  parser_static_create_temp_tree(ParserStatic *self,location_t loc,ClassName
 }
 
 ////////////////////////////////////////////把static全部token收集--------------------------
-/*
- * 专门分析结构体内的内容
- * struct中是不允许static关键字的，c_parser_declspecs第三个参数
- * bool scspec_ok原来是false 为了支持static 现在改为true
- */
-static tree  staticDeclaration (ParserStatic *self,char *sysName,ClassPermissionType permission,nboolean isFinal)
-{
-   c_parser *parser=self->parser->parser;
-   ClassInfo *classInfo=class_mgr_get_class_info(class_mgr_get(),sysName);
-   ClassType classType=classInfo->type;
-   tree structTree=classInfo->record;
-   ClassName *className=&classInfo->className;
-   struct c_declspecs *specs;
-   tree prefix_attrs;
-   tree all_prefix_attrs;
-   tree decls;
-   location_t decl_loc;
-   tree fieldGeneric=NULL_TREE;//函数返回值或变量声明是否是泛型
-   tree funcGeneric=NULL_TREE; //是不是一个函数泛型
-   if (c_parser_next_token_is_keyword (parser, RID_EXTENSION)){
-      error_at(decl_loc,"类不支持静态函数中的RID_EXTENSION。%qs",className->userName);
-      return NULL_TREE;
-   }
-   if (c_parser_next_token_is_keyword (parser, RID_STATIC_ASSERT)){
-      aet_parser_c_parser_static_assert_declaration_no_semi/*!c_parser_static_assert_declaration_no_semi*/(self->parser);
-      n_debug("新----staticDeclaration ---11 RID_STATIC_ASSERT 返回 %s, %s, %d\n", __FILE__, __FUNCTION__, __LINE__);
-      return NULL_TREE;
-   }
-
-   if(c_parser_next_token_is_keyword (parser, RID_STATIC)){
-      n_debug("新----staticDeclaration 是一个静态声明明符 sysClassName:%s", className->sysName);
-      error_at(input_location,"已经有一个静态关键字了");
-      n_error("未知错误");
-   }
-
-   if(c_parser_next_token_is_keyword (parser, RID_AET_ENUM)){
-      n_debug("新----staticDeclaration 是一个静态AET枚举 sysClassName:%s", className->sysName);
-      error_at(input_location,"是一个静态AET枚举");
-      n_error("是一个静态AET枚举");
-   }
-
-   specs = build_null_declspecs ();
-   decl_loc = c_parser_peek_token (parser)->location;
-   //检查是不是泛型方法
-   //格式如下：public$ <T> void getName(); <T>在函数返回值之前。
-   aet_parser_c_parser_declspecs_generic(self->parser,specs);
-
-   n_debug("新----staticDeclaration 内的声明 00 建立空的声明说明符 sysClassName:%s permission:%d CPP_LESS:%d\n",
-         className->sysName,permission,c_parser_next_token_is (parser, CPP_LESS));
-   aet_parser_c_parser_declspecs/*!c_parser_declspecs*/(self->parser,
-         specs, true, true, true,true, false, true, true, cla_nonabstract_decl);
-   if (parser->error)
-      return NULL_TREE;
-   if (!specs->declspecs_seen_p){
-      c_parser_error (parser, "expected specifier-qualifier-list");
-      return NULL_TREE;
-   }
-   finish_declspecs (specs);
-   n_debug("新----staticDeclaration 内的声明 11 到这里specs已有声明说明符了比如 int 完成finish_declspecs permission:%d\n",permission);
-   //static <T> void setdata 这种情况，<T>是存在specs中
-   GenericModel *funcGenModel=generic_impl_pop_generic_from_declspecs(generic_impl_get(),specs);
-   if(aet_utils_valid_tree(funcGeneric) || funcGenModel){
-      error_at(decl_loc,"类%qs不支持静态泛型函数。",className->userName);
-      return NULL_TREE;
-   }
-   parser_var_or_fun_declaration(self,specs,className,structTree,permission,isFinal);
-   return NULL_TREE;
-}
 
 //---------------------------------------以下是为函数指针赋值后重新选定类中静态域-------------------------
 /**
@@ -716,15 +622,7 @@ static tree getSelectedField(ParserStatic *self,location_t loc,tree lhs,tree rhs
      if(!isMatch){
          return rhs;
      }
-//     location_t loc=input_location;
-//     if(DECL_P(lhs))
-//        loc=DECL_SOURCE_LOCATION(lhs);
-//     else if(EXPR_P(lhs))
-//        loc=EXPR_LOCATION(lhs);
-//     if(loc>2*input_location){
-//         printf("getSelectedField的左值的位置大于当前输入位置，不正常!!! %u %u\n",loc,input_location);
-//         loc=input_location;
-//     }
+
      FuncPointerError *errors=NULL;
      tree result=select_field_modify_or_init_field(select_field_get(),loc,lhs,rhs,&errors);
      if(!aet_utils_valid_tree(result)){
@@ -759,9 +657,65 @@ tree parser_static_modify_or_init_func_pointer(ParserStatic *self,location_t loc
    }
 }
 
-void parser_static_compile(ParserStatic *self,char *sysName,ClassPermissionType permission,nboolean isFinal)
+/*
+ * 专门分析结构体内的内容
+ * struct中是不允许static关键字的，c_parser_declspecs第三个参数
+ * bool scspec_ok原来是false 为了支持static 现在改为true
+ */
+void parser_static_declaration(ParserStatic *self,char *sysName,ClassPermissionType permission,nboolean isFinal)
 {
-   staticDeclaration(self,sysName,permission,isFinal);
+   c_parser *parser=self->parser->parser;
+   ClassInfo *classInfo=class_mgr_get_class_info(class_mgr_get(),sysName);
+   ClassType classType=classInfo->type;
+   tree structTree=classInfo->record;
+   ClassName *className=&classInfo->className;
+   struct c_declspecs *specs;
+   tree prefix_attrs;
+   tree all_prefix_attrs;
+   tree decls;
+   location_t decl_loc;
+   tree fieldGeneric=NULL_TREE;//函数返回值或变量声明是否是泛型
+   tree funcGeneric=NULL_TREE; //是不是一个函数泛型
+   if (c_parser_next_token_is_keyword (parser, RID_EXTENSION)){
+      error_at(decl_loc,"类不支持静态函数中的RID_EXTENSION。%qs",className->userName);
+      return ;
+   }
+   if (c_parser_next_token_is_keyword (parser, RID_STATIC_ASSERT)){
+      aet_parser_c_parser_static_assert_declaration_no_semi/*!c_parser_static_assert_declaration_no_semi*/(self->parser);
+      return ;
+   }
+
+   if(c_parser_next_token_is_keyword (parser, RID_STATIC)){
+      error_at(decl_loc,"已经有一个静态关键字了 %qs", className->sysName);
+   }
+
+   if(c_parser_next_token_is_keyword (parser, RID_AET_ENUM)){
+      error_at(decl_loc,"是一个静态AET枚举 %qs",className->sysName);
+   }
+
+   specs = build_null_declspecs ();
+   decl_loc = c_parser_peek_token (parser)->location;
+   //检查是不是泛型方法
+   //格式如下：public$ <T> void getName(); <T>在函数返回值之前。
+   aet_parser_c_parser_declspecs_generic(self->parser,specs);
+   //n_debug("新----staticDeclaration 内的声明 00 建立空的声明说明符 sysClassName:%s permission:%d CPP_LESS:%d\n",
+         //className->sysName,permission,c_parser_next_token_is (parser, CPP_LESS));
+   aet_parser_c_parser_declspecs/*!c_parser_declspecs*/(self->parser,
+         specs, true, true, true,true, false, true, true, cla_nonabstract_decl);
+   if (parser->error)
+      return ;
+   if (!specs->declspecs_seen_p){
+      c_parser_error (parser, "expected specifier-qualifier-list");
+      return ;
+   }
+   finish_declspecs (specs);
+   //static <T> void setdata 这种情况，<T>是存在specs中
+   GenericModel *funcGenModel=generic_impl_pop_generic_from_declspecs(generic_impl_get(),specs);
+   if(aet_utils_valid_tree(funcGeneric) || funcGenModel){
+      error_at(decl_loc,"类%qs不支持静态泛型函数。",className->userName);
+      return ;
+   }
+   parser_var_or_fun_declaration(self,specs,className,structTree,permission,isFinal);
 }
 
 void     parser_static_set_func(ParserStatic *self,TargetIntrinsicFunc func,void *userData)
@@ -770,9 +724,15 @@ void     parser_static_set_func(ParserStatic *self,TargetIntrinsicFunc func,void
    self->userData = userData;
 }
 
+/**
+ * 接口不需要加入 get_class方法，在编译单元中引用Iface.class，编译器生成
+ * 本地 _XXX_get_class方法
+ */
 void parser_static_add_aclass(ParserStatic *self,NString *codes,ClassName *className)
 {
-   n_string_append(codes,"private$ static AClass *aclass;\n");
+   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   if(class_info_is_interface(info))
+      return;
    n_string_append_printf(codes,"public$  static AClass *%s(%s *obj);\n",
          AET_GET_ACLASS_FUNC_NAME,className->userName);
 }
@@ -788,6 +748,4 @@ ParserStatic *parser_static_get()
    }
    return singleton;
 }
-
-
 

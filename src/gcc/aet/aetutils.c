@@ -78,12 +78,9 @@ void aet_utils_create_in_class_iface_var(char *ifaceName,char *result)
 
 
 
-void aet_utils_create_finalize_name(char *className,char *result)
+void aet_utils_create_finalize_name(char *className,char *funcName)
 {
-   char temp[255];
-   sprintf(temp,"~%s",className);
-   unsigned int hash=aet_utils_create_hash(temp,strlen(temp));
-   sprintf(result,"%s_finalize_%u",className,hash);
+   sprintf(funcName,"%s_finalize",className);
 }
 
 nboolean  aet_utils_is_finalize_name(char *className,char *funcName)
@@ -95,17 +92,21 @@ nboolean  aet_utils_is_finalize_name(char *className,char *funcName)
 
 void  aet_utils_create_unref_name(char *className,char *funcName)
 {
-   char temp[255];
-   sprintf(temp,"unref%s",className);
-   unsigned int hash=aet_utils_create_hash(temp,strlen(temp));
-   sprintf(funcName,"%s_unref_%u",className,hash);
+   sprintf(funcName,"%s_unref",className);
 }
 
-nboolean  aet_utils_is_unref_name(char *className,char *funcName)
+void  aet_utils_create_unref_name_for_device(char *className,char *funcName)
+{
+   sprintf(funcName,"%s_unref_device",className);
+}
+
+nboolean  aet_utils_is_unref_name(char *userName,char *funcName)
 {
    char temp[255];
-   aet_utils_create_unref_name(className,temp);
-   return strcmp(temp,funcName)==0;
+   aet_utils_create_unref_name(userName,temp);
+   char temp1[255];
+   aet_utils_create_unref_name_for_device(userName,temp);
+   return strcmp(temp,funcName)==0 || strcmp(temp1,funcName)==0;
 }
 
 static unsigned int calc_hash (const unsigned char *str, size_t len)
@@ -525,49 +526,18 @@ void aet_utils_create_string_token(c_token *token,uchar *str,int len)
 
 /**
  * 在class声明最后加入一个初始化方法
- * package_Abc_init_1234ergR5678_package_Abc
+ * package_Abc_init_ctor
  */
-char* aet_utils_create_init_method(char *sysName)
+
+void aet_utils_create_init_method(char *sysName,char *buffer)
 {
-   unsigned int hash=aet_utils_create_hash(sysName,strlen(sysName));
-   return n_strdup_printf("%s_%s_%u",sysName,AET_INIT_GLOBAL_METHOD_STRING,hash);
+   sprintf(buffer,"%s_%s",sysName,OBJECT_INIT_METHOD);
 }
 
-/**
- * 创建类初始化super数据的函数名
- * void TSecond_init_global_super_data_1_TSecond(unsigned long *addr,char **names,unsigned long **parentAddr,char ***parentNames)
- */
-char* aet_utils_create_init_global_super_func_name(char *sysName)
+void aet_utils_create_init_method_for_device(char *sysName,char *buffer)
 {
-   return n_strdup_printf("_%s_%s",sysName,AET_INIT_GLOBAL_SUPER_FUNC_NAME);
+   sprintf(buffer,"%s_%s_device",sysName,OBJECT_INIT_METHOD);
 }
-//static void TSecond_init_inner_super_data_2_TSecond()
-char* aet_utils_create_init_inner_super_func_name(char *sysName)
-{
-   return n_strdup_printf("_%s_%s",sysName,AET_INIT_INNER_SUPER_FUNC_NAME);
-}
-
-/**
- * 从初始化函数名，获取类的系统名.
- * 形如：
- * debug_ATxy_init_1234ergR5678_debug_ATxy
- */
-char   *aet_utils_get_sys_name_from_init_method(char *funcName)
-{
-   char temp[255];
-   sprintf(temp,"_%s_",AET_INIT_GLOBAL_METHOD_STRING);
-   if(!strstr(funcName,temp))
-      return NULL;
-   NString *cn=n_string_new(funcName);
-   int index=n_string_indexof(cn,temp);
-   NString *sysNameStr=n_string_substring_from(cn,0,index);
-   ClassInfo *info=class_mgr_get_class_info(class_mgr_get(),sysNameStr->str);
-   if(info!=NULL)
-      return n_string_free(sysNameStr,FALSE);
-   n_string_free(sysNameStr,TRUE);
-   return NULL;
-}
-
 
 /**
  * 加入附加代码
@@ -586,13 +556,10 @@ static int addAetBuiltinCodes(cpp_reader *pfile, const char *str,
    if(forceLocation){
       bool ret=pfile->line_table->pure_location_p (loc);
       while(!ret){
-         //expanded_location xloc;
-        // xloc = expand_location(loc);
-        // n_warning("addAetBuiltinCodes++ 位置无效---尝试loc+1----------- %d %d loc:%d count:%d\n",xloc.line,xloc.column,loc,count);
          loc+=1;
          ret=pfile->line_table->pure_location_p (loc);
-         if(count>130){
-            n_warning("没有找到正确的位置 count:%d :%s 文件:%s ",count,str,in_fnames[0]);
+         if(count>30){
+            //n_warning("没有找到正确的位置 count:%d :%s 文件:%s ",count,str,in_fnames[0]);
             break;
          }
          count++;
@@ -601,13 +568,10 @@ static int addAetBuiltinCodes(cpp_reader *pfile, const char *str,
          loc=old;
       count=0;
       while(!ret){
-          //expanded_location xloc;
-          // xloc = expand_location(loc);
-         //  n_warning("addAetBuiltinCodes-- 位置无效-XXX--尝试loc-1----------- %d %d loc:%d count:%d\n",xloc.line,xloc.column,loc,count);
          loc--;
          ret=pfile->line_table->pure_location_p (loc);
-         if(count>139){
-            n_warning("没有找到正确的位置 11  count:%d :%s 文件:%s ",count,str,in_fnames[0]);
+         if(count>39){
+            //n_warning("没有找到正确的位置 11  count:%d :%s 文件:%s ",count,str,in_fnames[0]);
             break;
          }
          count++;
@@ -677,16 +641,16 @@ static char *getLiteral(c_token *token)
    }else if(TREE_CODE(value)==INTEGER_CST){
       char buffer[100];
       tree type=TREE_TYPE(value);
-          wide_int result=wi::to_wide(value);
-        if(TYPE_UNSIGNED (type)){
-            nuint64 re=result.to_shwi();
-          sprintf(buffer, "%llu", re);
-        }else{
-           nint64 re=result.to_shwi();
-           sprintf(buffer, "%lld", re);
-        }
-        char *str=n_strdup(buffer);
-        return str;
+      wide_int result=wi::to_wide(value);
+      if(TYPE_UNSIGNED (type)){
+         nuint64 re=result.to_shwi();
+         sprintf(buffer, "%llu", re);
+      }else{
+         nint64 re=result.to_shwi();
+         sprintf(buffer, "%lld", re);
+      }
+      char *str=n_strdup(buffer);
+      return str;
    }else if(TREE_CODE(value)==REAL_CST){
       char buffer[32];
       real_to_decimal (buffer, TREE_REAL_CST_PTR (value), sizeof (buffer), 0, true);
@@ -869,19 +833,6 @@ location_t  aet_utils_create_location(nuint lines,nuint cols)
      exloc = expand_location(newLoc);
      printf("aet_utils_create_location创建的位置:%d %d %s\n",exloc.line, exloc.column,exloc.file);
      return newLoc;
-}
-
-/**
- * 是否是类创建，初始化，泛型等外部函数
- */
-nboolean aet_utils_is_inner_function(char *funcName)
-{
-   char *sysName=aet_utils_get_sys_name_from_init_method(funcName);
-   if(sysName!=NULL){
-      n_debug("这是一个AET初始化的方法，不需要检查参数 %s",funcName);
-      return TRUE;
-   }
-   return FALSE;
 }
 
 

@@ -48,6 +48,9 @@
 #include "tree-ssanames.h"
 #include "gimple.h"
 #include "gimple-walk.h"
+#include "tree-phinodes.h"
+#include "tree-ssa-operands.h"
+#include "ssa-iterators.h"
 
 #include "mtcsclones.h"
 #include "mtcstarget.h"
@@ -58,6 +61,8 @@
 
 static void testedge(struct cgraph_node *node,struct function *this_cfun,tree decl);
 static void removeNewNodeFromHostSymtab(MtcsClones *self,struct cgraph_node *newNode);
+static void removeNodeFromSymtab(MtcsClones *self,struct cgraph_node *node);
+
 static struct cgraph_node *getMtcsFuncNode(MtcsClones *self,tree hostDecl);
 
 typedef struct _MtcsDeclPair
@@ -136,20 +141,20 @@ static void printAttrs (tree attrs)
    }
 }
 
-
 /**
  * 打印当前符号表的节点，可能是主机也可能是mtcstarget
  */
 static void printSymbolNode()
 {
+   return;
    cgraph_node *cnode;
    int i=0;
    FOR_EACH_FUNCTION (cnode){
-      if(strstr(cnode->name(),"test") || strstr(cnode->name(),"ldcs")){
+      if(strstr(cnode->name(),"constant") ||  strstr(cnode->name(),"Packed128") || strstr(cnode->name(),"ldcs")){
          n_debug("mtcsclones.c printSymbolNode 当前符号表中的 i:%d node:%p name:%s decl:%p init:%p 是否定义:%d\n",
                i++,cnode,cnode->name(),cnode->decl,DECL_INITIAL(cnode->decl),cnode->definition);
-         printNodeBB(cnode);
-         printNodeEdge(cnode);
+         //printNodeBB(cnode);
+        // printNodeEdge(cnode);
       }
    }
 }
@@ -158,23 +163,27 @@ static void printSymbolNode()
  * 用主机的decl创建cgraphe_node mtcsNode
  * addHostNode;
  */
-static void addHostFuncNode(MtcsClones *self,tree decl,struct cgraph_node *mtcsNode)
+static struct cgraph_node * addHostFuncNode(MtcsClones *self, tree decl, struct cgraph_node *mtcsNode)
 {
-   int len=self->hostDeclArray->len;
-   int i;
+   int len = self->hostDeclArray->len;
    gcc_assert(decl);
-   for(i=0;i<len;i++){
-      MtcsDeclNodePair *pair=n_ptr_array_index(self->hostDeclArray,i);
-      if(pair->hostDecl==decl){
-         error("已为decl创建了mtcs 节点 %s",IDENTIFIER_POINTER(DECL_NAME(decl)));
-         return ;
+   gcc_assert(mtcsNode);
+   for (int i = 0; i < len; i++){
+      MtcsDeclNodePair *pair = n_ptr_array_index(self->hostDeclArray, i);
+      if (pair->hostDecl == decl){
+         /*
+         * 同一个 Host decl 不允许对应两个不同的 MTCS 节点。
+         */
+         gcc_assert(pair->mtcsNode == mtcsNode);
+         return pair->mtcsNode;
       }
    }
 
-   MtcsDeclNodePair *pair=n_slice_new(MtcsDeclNodePair);
-   pair->hostDecl=decl;
-   pair->mtcsNode=mtcsNode;
-   n_ptr_array_add(self->hostDeclArray,pair);
+   MtcsDeclNodePair *pair = n_slice_new(MtcsDeclNodePair);
+   pair->hostDecl = decl;
+   pair->mtcsNode = mtcsNode;
+   n_ptr_array_add(self->hostDeclArray, pair);
+   return mtcsNode;
 }
 
 static struct cgraph_node *getHostFuncNode(MtcsClones *self,tree decl)
@@ -269,7 +278,9 @@ static void addMtcsNodeInfo(MtcsClones *self,struct cgraph_node *hostNode,
    for(i=0;i<self->mtcsNodeInfoArray->len;i++){
       MtcsNodeInfo *item=n_ptr_array_index(self->mtcsNodeInfoArray,i);
       if(item->hostNode==hostNode || item->mtcsNode==mtcsNode){
-         n_error("重复加入节点:%s\n",hostNode->name());
+         n_error("重复加入节点:%s %p %p %p %p item host:%s item mtcs:%s mtcs:%s\n",
+               hostNode->name(),item->hostNode,hostNode,item->mtcsNode,mtcsNode,
+               item->hostNode->name(),item->mtcsNode->name(),mtcsNode->name());
          return;
       }
    }
@@ -309,7 +320,7 @@ static tree remove_attributes(tree attrs, char *attrName)
    for (const_tree attr = attrs; attr; attr = TREE_CHAIN (attr)){
       // const attribute_spec *as = lookup_attribute_spec (TREE_PURPOSE (attr));
       char *name=IDENTIFIER_POINTER(TREE_PURPOSE (attr));
-      n_debug("mtcsclones.c remove_attributes 00 %s 要移走的:%s\n",name,attrName);
+     // n_debug("mtcsclones.c remove_attributes 00 %s 要移走的:%s\n",name,attrName);
       const_tree end;
       //if (!predicate (attr, as))
       if (!strcmp (name,attrName))
@@ -328,8 +339,8 @@ static tree remove_attributes(tree attrs, char *attrName)
    }
    gcc_assert (!start || start == attrs);
    tree ret= start ? attrs : new_attrs;
-   n_debug("mtcsclones.c remove_attributes 11 移走后的attributes---\n");
-   printAttrs(ret);
+   //n_debug("mtcsclones.c remove_attributes 11 移走后的attributes---\n");
+   //printAttrs(ret);
    return ret;
 }
 
@@ -343,6 +354,41 @@ static void removeNewNodeFromHostSymtab(MtcsClones *self,struct cgraph_node *new
    struct cgraph_node *cnode;
    FOR_EACH_FUNCTION (cnode){
       cgraph_edge *e;
+     // n_debug("mtcsclones.c removeNewNodeFromSymtab 00 cnode:%s %p\n",cnode->name(),cnode);
+      int count=0;
+      /* Update the call expr on the edges to call the new version.  */
+      for (e = cnode->callers; e; e = e->next_caller){
+         tree fndecl=  e->caller->decl;
+         function *fn = DECL_STRUCT_FUNCTION (e->caller->decl);
+        // n_debug("mtcsclones.c removeNewNodeFromSymtab 11 调用者: count:%d %s fn:%p caller:%p\n",
+         //count++,IDENTIFIER_POINTER(DECL_NAME(fndecl)),fn,e->caller);
+         if(e->caller==newNode){
+           // n_debug("mtcsclones.c 节点:%s 的调用者 callers:%s存在,移走! edge:%p\n",cnode->name(),newNode->name(),e);
+            cgraph_edge::remove(e);
+            break;
+         }
+      }
+      /* Update the call expr on the edges to call the new version.  */
+      count=0;
+      for (e = cnode->callees; e; e = e->next_callee){
+         tree fndecl=  e->callee->decl;
+         function *fn = DECL_STRUCT_FUNCTION (e->callee->decl);
+         //n_debug("mtcsclones.c removeNewNodeFromSymtab 22 被调者: count:%d %s fn:%p callee:%p node:%s\n",
+         //count++,IDENTIFIER_POINTER(DECL_NAME(fndecl)),fn,e->callee,cnode->name());
+         if(e->callee==newNode){
+           // n_debug("mtcsclones.c 节点:%s的被调用者 callee:%s存在,移走! edge:%p\n",cnode->name(),newNode->name(),e);
+            cgraph_edge::remove(e);
+            break;
+         }
+      }
+   }
+}
+
+static void removeNodeFromSymtab(MtcsClones *self,struct cgraph_node *removedNode)
+{
+   struct cgraph_node *cnode;
+   FOR_EACH_FUNCTION (cnode){
+      cgraph_edge *e;
       n_debug("mtcsclones.c removeNewNodeFromSymtab 00 cnode:%s %p\n",cnode->name(),cnode);
       int count=0;
       /* Update the call expr on the edges to call the new version.  */
@@ -351,8 +397,8 @@ static void removeNewNodeFromHostSymtab(MtcsClones *self,struct cgraph_node *new
          function *fn = DECL_STRUCT_FUNCTION (e->caller->decl);
          n_debug("mtcsclones.c removeNewNodeFromSymtab 11 调用者: count:%d %s fn:%p caller:%p\n",
          count++,IDENTIFIER_POINTER(DECL_NAME(fndecl)),fn,e->caller);
-         if(e->caller==newNode){
-            n_debug("mtcsclones.c 节点:%s 的调用者 callers:%s存在,移走! edge:%p\n",cnode->name(),newNode->name(),e);
+         if(e->caller==removedNode){
+            n_debug("mtcsclones.c 节点:%s 的调用者 callers:%s存在,移走! edge:%p\n",cnode->name(),removedNode->name(),e);
             cgraph_edge::remove(e);
             break;
          }
@@ -364,14 +410,15 @@ static void removeNewNodeFromHostSymtab(MtcsClones *self,struct cgraph_node *new
          function *fn = DECL_STRUCT_FUNCTION (e->callee->decl);
          n_debug("mtcsclones.c removeNewNodeFromSymtab 22 被调者: count:%d %s fn:%p callee:%p node:%s\n",
          count++,IDENTIFIER_POINTER(DECL_NAME(fndecl)),fn,e->callee,cnode->name());
-         if(e->callee==newNode){
-            n_debug("mtcsclones.c 节点:%s的被调用者 callee:%s存在,移走! edge:%p\n",cnode->name(),newNode->name(),e);
+         if(e->callee==removedNode){
+            n_debug("mtcsclones.c 节点:%s的被调用者 callee:%s存在,移走! edge:%p\n",cnode->name(),removedNode->name(),e);
             cgraph_edge::remove(e);
             break;
          }
       }
    }
 }
+
 
 /* Hook called when NODE is duplicated and therefore should be
    excluded from removed_nodes.  DATA is a hash set with removed nodes.  */
@@ -495,66 +542,126 @@ static struct cgraph_node *findNode(tree decl)
  * 如果decl->decl_with_vis.symtab_node 不为空,通过cgraph_node::get_create (decl);不能创建新的 cgraph_node
  * 调用该函数时，处在目标符号表中
  */
-static unsigned int rebuild_edges (MtcsClones *self,struct cgraph_node *newNode)
+static nuint rebuild_edges(MtcsClones *self, struct cgraph_node *newNode)
 {
    basic_block bb;
    gimple_stmt_iterator gsi;
-   newNode->remove_callees ();
-   newNode->remove_all_references ();
+
+   newNode->remove_callees();
+   newNode->remove_all_references();
+
    tree fndecl=newNode->decl;
    struct function *fn=DECL_STRUCT_FUNCTION(fndecl);
    newNode->count = ENTRY_BLOCK_PTR_FOR_FN (fn/*!cfun*/)->count;
-   NPtrArray *bufferCallDecl=n_ptr_array_new();
-   FOR_EACH_BB_FN (bb, fn){
-      for (gsi = gsi_start_bb (bb); !gsi_end_p (gsi); gsi_next (&gsi)){
-         gimple *stmt = gsi_stmt (gsi);
-         tree decl;
-         if (gcall *call_stmt = dyn_cast <gcall *> (stmt)){
-            decl = gimple_call_fndecl (call_stmt);
-            n_debug("mtcsclones.c rebuild_edges 00 新节点调用主机的 decl:%p %s newNode:%p %s  call_stmt:%p\n",
-            decl,decl?IDENTIFIER_POINTER(DECL_NAME(decl)):"NULL",newNode,newNode->name(),call_stmt);
+   FOR_EACH_BB_FN(bb, fn){
+      for (gsi = gsi_start_bb(bb); !gsi_end_p(gsi); gsi_next(&gsi)){
+         gimple *stmt = gsi_stmt(gsi);
+
+         if (gcall *call_stmt = dyn_cast<gcall *>(stmt)){
+            tree decl = gimple_call_fndecl(call_stmt);
+
             if (decl){
-               struct cgraph_node *mtcsNode=getMtcsFuncNode(self,decl);
-               n_debug("mtcsclones.c rebuild_edges 11 找到主机decl对应的mtcsNode吗:%p decl_with_vis.symtab_node:%p\n",
-               mtcsNode,decl->decl_with_vis.symtab_node );
-               if(mtcsNode==NULL){
-                  mtcsNode = getHostFuncNode(self,decl);
-                  if(mtcsNode==NULL){
-                     mtcsNode = findNode(decl);
-                     if(mtcsNode==NULL){
-                        struct cgraph_node *host=cgraph_node::get (decl);
-                        decl->decl_with_vis.symtab_node = NULL;
-                        mtcsNode=cgraph_node::get_create (decl);
-                        addHostFuncNode(self,decl,mtcsNode);
-                        decl->decl_with_vis.symtab_node= host;//还原主机的 cgraph_node;
-                        n_debug("mtcsclones.c rebuild_edges 22 新建节点 decl:%p %s newNode:%p %s call_stmt:%p mtcsNode decl:%p\n",
-                        decl,decl?IDENTIFIER_POINTER(DECL_NAME(decl)):"NULL",
-                        newNode,newNode->name(),call_stmt,mtcsNode->decl);
-                     }
-                  }
+               /*
+               * 第一步：将 Host decl 规范化。
+               *
+               * 如果 decl 对应 Host alias，则使用最终 alias target
+               * 的 decl。MTCS 侧只需要为实际函数维护节点。
+               */
+               tree canonicalDecl = decl;
+               struct cgraph_node *hostNode = cgraph_node::get(decl);
+               if (hostNode && hostNode->alias){
+                  struct cgraph_node *target = hostNode->ultimate_alias_target();
+                  gcc_assert(target);
+                  canonicalDecl = target->decl;
                }
-               gimple_call_set_fndecl(call_stmt,mtcsNode->decl);
-               cgraph_edge *e=newNode->create_edge (mtcsNode, call_stmt,bb->count);
-               n_debug("mtcsclones.c rebuild_edges 33 e:%p callee:%p,n->callees:%p newNode->callees:%p\n",
-                        e,mtcsNode,mtcsNode->callees,newNode->callees);
-            }else if (gimple_call_internal_p (call_stmt))
-               ;
-            else
-               newNode->create_indirect_edge (call_stmt,gimple_call_flags (call_stmt),bb->count);
+               gcc_assert(canonicalDecl);
+               /*
+               * 第二步：查找已经存在的 MTCS 节点。
+               *
+               * 1. getMtcsFuncNode：
+               *    查找已经克隆到 MTCS 的函数节点。
+               *
+               * 2. getHostFuncNode：
+               *    查找通过 Host decl 建立映射的 MTCS 节点，
+               *    主要用于尚未完成克隆的函数占位节点。
+               *
+               * 3. findNode：
+               *    在当前 MTCS 符号表中直接查找对应节点。
+               */
+               struct cgraph_node *mtcsNode = NULL;
+               mtcsNode = getMtcsFuncNode(self, canonicalDecl);
+               if (!mtcsNode)
+                  mtcsNode = getHostFuncNode(self, canonicalDecl);
+
+               if (!mtcsNode){
+                  mtcsNode = findNode(canonicalDecl);
+                  /*
+                  * findNode 找到了当前 MTCS 符号表中的节点，
+                  * 也建立 Host decl -> MTCS node 的映射，
+                  * 避免后续重复扫描符号表。
+                  */
+                  if (mtcsNode)
+                     addHostFuncNode(self, canonicalDecl, mtcsNode);
+               }
+               /*
+               * 第三步：仍然找不到节点，创建 MTCS 占位节点。
+               *
+               * 注意：
+               * get_create 必须在 MTCS 符号表环境下执行。
+               * 创建时暂时清除 canonicalDecl 上的 Host
+               * symtab_node 指针，创建完成后恢复。
+               */
+               if (!mtcsNode){
+                  struct cgraph_node *host = cgraph_node::get(canonicalDecl);
+                  symtab_node *saved_symtab_node = canonicalDecl->decl_with_vis.symtab_node;
+                  canonicalDecl->decl_with_vis.symtab_node = NULL;
+                  mtcsNode = cgraph_node::get_create(canonicalDecl);
+                  canonicalDecl->decl_with_vis.symtab_node = saved_symtab_node;
+                  gcc_assert(mtcsNode);
+                  addHostFuncNode(self, canonicalDecl, mtcsNode);
+               }
+               gcc_assert(mtcsNode);
+               gcc_assert(mtcsNode->decl);
+               /*
+               * 第四步：将 GIMPLE_CALL 的目标改为 MTCS decl，
+               * 并在 MTCS cgraph 中建立调用边。
+               */
+               gimple_call_set_fndecl(call_stmt, mtcsNode->decl);
+               newNode->create_edge(mtcsNode, call_stmt, bb->count);
+            }else if (gimple_call_internal_p(call_stmt)){
+               /*
+               * GCC 内部函数，不建立普通函数调用边。
+               */
+            }else{
+               /*
+               * 间接调用，目标函数在编译期无法直接确定。
+               */
+               newNode->create_indirect_edge(call_stmt, gimple_call_flags(call_stmt),bb->count);
+            }
          }
-         newNode->record_stmt_references (stmt);
+
+         /*
+         * 记录当前语句中的符号引用。
+         *
+         * 必须放在 fndecl 替换之后，
+         * 这样记录的是 MTCS decl 的引用关系。
+         */
+         newNode->record_stmt_references(stmt);
       }
+
       for (gsi = gsi_start_phis (bb); !gsi_end_p (gsi); gsi_next (&gsi))
-      newNode->record_stmt_references (gsi_stmt (gsi));
+         newNode->record_stmt_references (gsi_stmt (gsi));
    }
    record_eh_tables (newNode, fn);
    gcc_assert (!newNode->inlined_to);
    return 0;
 }
 
-
 /*
  *有些主机函数,如 put NVPTX平台没有，只能转为 printf 函数处理。
+ *还有cleanup是主机类的unref，也需要转为unref_for_device
+ *1.put-->printf
+ *2.AObject unref -->具体类的 XXx_unref_for_device
 */
 static void replaceCallFndecl(MtcsClones *self,struct cgraph_node *newNode)
 {
@@ -577,8 +684,12 @@ static void replaceCallFndecl(MtcsClones *self,struct cgraph_node *newNode)
             continue;
          gcall *call_stmt = dyn_cast <gcall *> (stmt);
          tree callee = gimple_call_fndecl (call_stmt);
-         if(!callee)
+         aet_print_tree(callee);
+         if(!callee){
+            //是否需要替换cleanup,只有__host__ __device__ 类型的函数才需要替换，见objectreturn.c
+            mtcs_replace_cleanup(self->mtcsReplace,call_stmt);
             continue;
+         }
          location_t loc = gimple_location(call_stmt);
          if(fndecl_built_in_p (callee)){
             nboolean convert= mtcs_builtins_replace_call(mtcsBuiltins,stmt);
@@ -586,8 +697,8 @@ static void replaceCallFndecl(MtcsClones *self,struct cgraph_node *newNode)
                //判断是否支持内置函数 例如 strstr 转成了 __builtin_strchr 在这里判断平台是否支持 __builtin_strchr
                n_debug("mtcsclones.c replaceCallFndecl 11 不成功 nodeFun:%p newNode:%s\n",nodeFun,newNode->name());
                if(!mtcs_builtins_support_builtin_fn(mtcsBuiltins,callee)){
-                  error_at(loc,"核函数或设备函数不能调用主机函数 00x。");
                   aet_print_tree_skip_debug(callee);
+                  error_at(loc,"核函数或设备函数不能调用主机函数。");
                   return;
                }
             }
@@ -617,11 +728,8 @@ static void replaceCallFndecl(MtcsClones *self,struct cgraph_node *newNode)
                return ;
             }
             //被调函数是设备函数并且是声明在mic类中的内部函数
-            if(callleeType==MTCS_FUNC_DEVICE
-                  && mtcs_info_is_intrinsic_function_decl(callee)){
-               printf("找实现mic中的fndcl %p %p \n",call,current_function_decl);
+            if(callleeType==MTCS_FUNC_DEVICE && mtcs_info_is_intrinsic_function_decl(callee))
                mtcs_replace_replace_intrinsic(self->mtcsReplace,call_stmt);
-            }
          }
       }
    }
@@ -705,24 +813,24 @@ static void create_bb_dom(MtcsClones *self,struct cgraph_node *dest)
       struct et_node *ed1= bb->dom[CDI_DOMINATORS-1];
 
       if (dom_info_available_p (CDI_DOMINATORS) && !ed1){
-         n_debug("mtcsclones.c create_bb_dom 00 克隆的 bb 的----xxx dom i:%d bb:%p\n",i,bb);
+         //n_debug("mtcsclones.c create_bb_dom 00 克隆的 bb 的----xxx dom i:%d bb:%p\n",i,bb);
          add_to_dominance_info (CDI_DOMINATORS, bb);
       }
       struct et_node *ed2= bb->dom[CDI_POST_DOMINATORS-1];
       if (dom_info_available_p (CDI_POST_DOMINATORS) && !ed2){
-         n_debug("mtcsclones.c create_bb_dom 11 克隆的 bb 的----yyy dom i:%d bb:%p\n",i,bb);
+         //n_debug("mtcsclones.c create_bb_dom 11 克隆的 bb 的----yyy dom i:%d bb:%p\n",i,bb);
          add_to_dominance_info (CDI_POST_DOMINATORS, bb);
       }
-      n_debug("mtcsclones.c create_bb_dom 22 克隆的 bb 的 dom i:%d bb:%p ed1:%p ed2:%p\n",i,bb,ed1,ed2);
+      //n_debug("mtcsclones.c create_bb_dom 22 克隆的 bb 的 dom i:%d bb:%p ed1:%p ed2:%p\n",i,bb,ed1,ed2);
       ed1= bb->dom[CDI_DOMINATORS-1];
       ed2= bb->dom[CDI_POST_DOMINATORS-1];
-      n_debug("mtcsclones.c create_bb_dom 33 克隆的 bb xxxx 的 dom i:%d bb:%p ed1:%p ed2:%p destFun:%p\n",i,bb,ed1,ed2,destFun);
+      //n_debug("mtcsclones.c create_bb_dom 33 克隆的 bb xxxx 的 dom i:%d bb:%p ed1:%p ed2:%p destFun:%p\n",i,bb,ed1,ed2,destFun);
       i++;
    }
    mtcs_func_pop_cfun(mtcsFunc);
-   FOR_ALL_BB_FN (bb, destFun){
-      n_debug("mtcsclones.c create_bb_dom 44 克隆的 bb CDI_DOMINATORS方向 bb:%p dom:%p destFun:%p\n",bb,bb->dom[CDI_DOMINATORS-1],destFun);
-   }
+//   FOR_ALL_BB_FN (bb, destFun){
+//      n_debug("mtcsclones.c create_bb_dom 44 克隆的 bb CDI_DOMINATORS方向 bb:%p dom:%p destFun:%p\n",bb,bb->dom[CDI_DOMINATORS-1],destFun);
+//   }
 }
 
 /**
@@ -760,13 +868,24 @@ static int checkCall(MtcsClones *self,struct cgraph_node *cnode,struct cgraph_no
                continue;
             if(!internal && !builtin){
                struct cgraph_node *dest = cgraph_node::get(decl);
-               //n_debug("mtcsclones.c checkCall 00 dest %p name:%s address_taken:%d\n",
-               //dest,dest->name(), dest->address_taken);
+               //n_debug("mtcsclones.c checkCall 00 dest %p name:%s address_taken:%d cnode: %p %s\n",
+                     //dest,dest->name(), dest->address_taken,cnode,cnode->name());
                //aet_print_gimple(stmt);
                struct cgraph_node *mtcsNode=getMtcsFuncNode(self,decl);
+               if(mtcsNode==NULL){
+//                    n_debug("mtcsclones.c checkCall 00aa dest %p name:%s address_taken:%d cnode: %p %s\n",
+//                     dest,dest->name(), dest->address_taken,cnode,cnode->name());
+//                    n_debug("mtcsclones.c checkCall 00bb dest %p name:%s alias:%d define:%d\n",
+//                                       dest,dest->name(), dest->alias,dest->definition);
+                    if(dest->alias){
+                       struct cgraph_node *target =  dest->ultimate_alias_target();
+                       mtcsNode=getMtcsFuncNode(self,target->decl);
+                      // n_debug("mtcsclones.c checkCall 00cc %p %s %p\n",target,target->name(),mtcsNode);
+                    }
+               }
                if(mtcsNode!=NULL){
-                  n_debug("mtcsclones.c checkCall 11 dest name:%s address_taken:%d mtcsNode:%p\n",
-                           dest->name(), dest->address_taken,mtcsNode);
+                 // n_debug("mtcsclones.c checkCall 11 dest name:%s address_taken:%d mtcsNode:%p\n",
+                           //dest->name(), dest->address_taken,mtcsNode);
                   if(dest->address_taken==0){
                      dest->address_taken=1;
                      calleeHostNode[changeCount++]=dest;
@@ -797,7 +916,8 @@ static struct cgraph_node *mtcsCloneCreate (MtcsClones *self,struct cgraph_node 
          n_info("mtcsclones.c mtcsCloneCreate 00 没有gimple 语句 不会创建新的节点 返回。 origNode->has_gimple_body_p=false\n");
          return NULL;
       }
-      n_debug("mtcsclones.c mtcsCloneCreate 11 克隆前目标符号表中的节点 %s\n",IDENTIFIER_POINTER(DECL_NAME (origNode->decl)));
+      n_debug("mtcsclones.c mtcsCloneCreate 11 克隆前主机符号表 origNode:%p %s\n",
+            origNode,IDENTIFIER_POINTER(DECL_NAME (origNode->decl)));
       printSymbolNode();
       origNode->get_body ();//会执行ssa吗
       symbol_table *save=symtab;//备份主机symtab
@@ -820,40 +940,31 @@ static struct cgraph_node *mtcsCloneCreate (MtcsClones *self,struct cgraph_node 
       DECL_NAME (new_node->decl) = get_identifier (newname);
       SET_DECL_ASSEMBLER_NAME (new_node->decl, get_identifier (newname));
 
-      n_debug("mtcsclones.c mtcsCloneCreate 22  node 进入新的符号表 new_node:%p %s\
-            目标:cgraph_count:%d 源符号表：%p 目标符号表:%p origNode->aux:%p\n",
+      n_debug("mtcsclones.c mtcsCloneCreate 22  node 进入新的符号表 new_node:%p %s"
+            " 目标:cgraph_count:%d 源符号表：%p 目标符号表:%p origNode->aux:%p\n",
             new_node,new_node->name(),dest->cgraph_count,save,dest,origNode->aux);
       printSymbolNode();
       symtab->remove_cgraph_duplication_hook (duplication_hook);
       symtab_node * hashed_node = symtab_node::get (new_node->decl);
       symtab=save; //恢复主机symtab
       symtab_node * hashed_node_1 = symtab_node::get (new_node->decl);
-      n_debug("mtcsclones.c mtcsCloneCreate 33 orig:%p decl:%p  new:%p decl:%p\n",
-            origNode,origNode->decl,new_node,new_node->decl);
-      printSymbolNode();
       gcc_assert(new_node->decl->decl_with_rtl.rtl==NULL);
       addMtcsNodeInfo(self,origNode,new_node);
       removeNewNodeFromHostSymtab(self,new_node);
-      n_debug("mtcsclones.c mtcsCloneCreate 44 从主机移走创建的新节点：%p %s 主机的符号表:\n",new_node,new_node->name());
+      n_debug("mtcsclones.c mtcsCloneCreate 33 从主机移走创建的新节点：%p %s 主机的符号表:\n",new_node,new_node->name());
       printSymbolNode();
       save=symtab;
       symtab=dest;
       //重要 make_ssa_name 需要cfun
       mtcs_func_push_cfun(mtcsFunc,DECL_STRUCT_FUNCTION (new_node->decl));
-      n_debug("mtcsclones.c mtcsCloneCreate 55 新符号表中的节点数\n");
-      printSymbolNode();
       replaceCallFndecl(self,new_node);
       mtcs_replace_switch(self->mtcsReplace,new_node);
-      mtcs_replace_parent_device_func_array(self->mtcsReplace,new_node);
       //从新cgraph_node中的decl中找出function，再循环每个bb,bb中循环每条gimple语句，
       //找出gcall，然后重新复制gcall中的fndecl.并为新的fndecl创建creage_node
       rebuild_edges(self,new_node);
       replaceHostDecl(self,origNode,new_node);
-      n_debug("mtcsclones.c mtcsCloneCreate 66 重建 edges后，新符号表中的节点数\n");
+      n_debug("mtcsclones.c mtcsCloneCreate 44 重建 edges后，新符号表中的节点数\n");
       printSymbolNode();
-      //内联 intrinsic 实现函数 mii
-      mtcs_replace_inline_intrinsic(self->mtcsReplace,new_node,new_node->decl);
-      //addTestGimpleStmt(self,new_node);
       mtcs_func_pop_cfun(mtcsFunc);
       symtab=save;
    }else{
@@ -870,8 +981,6 @@ static struct cgraph_node *mtcsCloneCreate (MtcsClones *self,struct cgraph_node 
       if (origNode->in_other_partition)
          new_node->in_other_partition = 1;
       symtab=save;
-      n_debug("mtcsclones.c mtcsCloneCreate 88 node 进入新的符号表 new_node:%p 目标:cgraph_count:%d 源符号表：%p 目标符号表:%p\n",
-            new_node,dest->cgraph_count,save,dest);
       n_debug("mtcsclones.c mtcsCloneCreate 不应该进入这里，报告此错误!\n");
    }
    if (new_node == NULL)
@@ -911,7 +1020,6 @@ static struct cgraph_node *mtcsCloneCreate (MtcsClones *self,struct cgraph_node 
    new_node->gc_candidate = false;//mtcs_compile expand_all_functions  mark_functions_to_output需要赋值为false
    return new_node;
 }
-
 
 /**
  * 清除函数声明中参数的orig tree
@@ -961,9 +1069,6 @@ static struct cgraph_node *cloneKernel (MtcsClones *self,struct cgraph_node *ori
    clone the function (or definitions) or create another
    extern FUNCTION_DECL (for prototypes without definitions).  */
    struct cgraph_node *cloneNode = mtcsCloneCreate(self,origNode, !explicit_p);
-   n_debug("mtcsclones.c cloneKernel 55 克隆后的主机节点 name:%s\n",name);
-   printSymbolNode();
-
    //symbol_table::remove_unreachable_nodes 会判断 DECL_ABSTRACT_ORIGIN (expr) 进入代码块。
    cloneNode->mark_force_output();
    DECL_ABSTRACT_ORIGIN (cloneNode->decl) = NULL_TREE;
@@ -979,27 +1084,23 @@ static struct cgraph_node *cloneKernel (MtcsClones *self,struct cgraph_node *ori
    if (!DECL_FUNCTION_SPECIFIC_OPTIMIZATION (cloneNode->decl))
       DECL_FUNCTION_SPECIFIC_OPTIMIZATION (cloneNode->decl)  = optimization_default_node;
 
-   n_debug("\nmtcsclones.c cloneKernel 66 Generated %s clone %s origOptimization:%p newOptimization:%p \n",
-      (TREE_PUBLIC (cloneNode->decl) ? "global" : "local"),
-      IDENTIFIER_POINTER (DECL_ASSEMBLER_NAME (cloneNode->decl)),origOptimization,newOptimization);
-
-   n_debug("mtcsclones.c cloneKernel 77 清除原参数 decl:%p DECL_SAVED_TREE在这里已变为空的了\n",origNode->decl);
+   n_debug("mtcsclones.c cloneKernel 44 清除原参数 decl:%p DECL_SAVED_TREE在这里已变为空的了\n",origNode->decl);
    cleanParamOrig(cloneNode->decl);
    struct function *origfn=DECL_STRUCT_FUNCTION (origNode->decl);
    struct function *newfn=DECL_STRUCT_FUNCTION (cloneNode->decl);
-   n_debug("mtcsclones.c cloneKernel 88-1 function orig:%p new:%p\n",origfn,newfn);
-   n_debug("mtcsclones.c cloneKernel 88-2 function origloops:%p newloops:%p\n",origfn->x_current_loops,newfn->x_current_loops);
-   n_debug("mtcsclones.c cloneKernel 88-3 cfg orig:%p new:%p\n",origfn->cfg,newfn->cfg);
-   n_debug("mtcsclones.c cloneKernel 88-4 cfg x_entry_block_ptr orig:%p new:%p\n",
+   n_debug("mtcsclones.c cloneKernel 55-1 function orig:%p new:%p\n",origfn,newfn);
+   n_debug("mtcsclones.c cloneKernel 55-2 function origloops:%p newloops:%p\n",origfn->x_current_loops,newfn->x_current_loops);
+   n_debug("mtcsclones.c cloneKernel 55-3 cfg orig:%p new:%p\n",origfn->cfg,newfn->cfg);
+   n_debug("mtcsclones.c cloneKernel 55-4 cfg x_entry_block_ptr orig:%p new:%p\n",
          origfn->cfg->x_entry_block_ptr,newfn->cfg->x_entry_block_ptr);
-   n_debug("mtcsclones.c cloneKernel 88-5 cfg x_entry_block_ptr count orig:%d new:%d\n",
+   n_debug("mtcsclones.c cloneKernel 55-5 cfg x_entry_block_ptr count orig:%d new:%d\n",
          n_basic_blocks_for_fn(origfn),n_basic_blocks_for_fn(newfn));
-   n_debug("mtcsclones.c cloneKernel 88-6 ssa_names host:%d mtcs:%d\n",
+   n_debug("mtcsclones.c cloneKernel 55-6 ssa_names host:%d mtcs:%d\n",
          vec_safe_length (origfn->gimple_df->ssa_names),vec_safe_length (newfn->gimple_df->ssa_names));
    //切换到设备的符号表
    symbol_table *save=symtab;
    symtab=mtcsTarget->symtab;
-   n_debug("mtcsclones.c cloneKernel 99 克隆后的新符号表的节点 name:%s\n",name);
+   n_debug("mtcsclones.c cloneKernel 66 克隆后的新符号表的节点 name:%s\n",name);
    printSymbolNode();
    //切换回主机的符号表
    symtab=save;
@@ -1086,6 +1187,28 @@ struct varpool_node *mtcs_clones_clone_var(MtcsClones *self,struct varpool_node 
 
    struct varpool_node *cloneNode = mtcs_var_clone(mtcsVar,origNode);
    return cloneNode;
+}
+
+/**
+ * 在mtcs port前调用，已形成了新的符号表，所有cgraph_node都存在。
+ * 重要方法 createMtcsInlineClone(mtcsreplace.c实现) 必须从原节点复制出新的节点作为被内联的对象
+   inline_node = createMtcsInlineClone (cg_edge->callee,cg_edge,id->dst_node);
+ */
+void mtcs_clones_inline(MtcsClones *self)
+{
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsFunc  *mtcsFunc  = mtcs_target_get_func(mtcsTarget);
+   int i;
+   int len =mtcsFunc->funcArray->len;
+   for(i=0;i<len;i++){
+      MtcsFuncNode *funcNode=n_ptr_array_index(mtcsFunc->funcArray,i);
+      struct cgraph_node *newNode = funcNode->node;
+      mtcs_func_push_cfun(mtcsFunc,DECL_STRUCT_FUNCTION (newNode->decl));
+      mtcs_replace_inline_intrinsic(self->mtcsReplace,newNode,newNode->decl);
+      mtcs_func_pop_cfun(mtcsFunc);
+      //检查节点与addMtcsNodeInfo是不匹配
+   }
 }
 
 

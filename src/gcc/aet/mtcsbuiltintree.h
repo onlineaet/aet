@@ -46,6 +46,8 @@ struct _MtcsBuiltinTree
     nboolean createBuiltinFuncs;
     nboolean createInternalFuncs;
     GTY(()) tree internalFunc[20];
+    //缓存 shared变量调用
+    tree sharedFndecl;
 };
 
 MtcsBuiltinTree *mtcs_builtin_tree_new();

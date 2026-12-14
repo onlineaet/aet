@@ -255,7 +255,6 @@ static nboolean packageDotClass(char *firstId,int start)
             continue;
          }else
             // printf("count+1已不是dot了。count:%d\n",count);
-            // aet_print_token(token2);
             break;
       }else
          break;
@@ -272,7 +271,6 @@ static nboolean packageDotClass(char *firstId,int start)
             c_parser_consume_token (parser);
          c_token *token=c_parser_peek_token (parser);
          //printf("保留的最后一个token\n");
-         // aet_print_token(token);
          tree newValue=aet_utils_create_ident(str->str);
          token->value=newValue;
          token->id_kind = C_ID_TYPENAME; //描述类型的标识符

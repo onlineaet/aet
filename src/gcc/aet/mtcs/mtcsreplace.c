@@ -86,106 +86,11 @@
 //原型  remap_gimple_stmt tree-inline.cc
 static gimple_seq remap_gimple_stmt (gimple *stmt, copy_body_data *id);
 static int processing_debug_stmt = 0;
+static void printSymbolNode();
 
 static void mtcsReplaceInit(MtcsReplace *self)
 {
 
-}
-
-//从 _TSecond_parent__superFuncAddressArray取出TSecond类名。
-static char *getClassName(char *src,char *suffix)
-{
-    char *ss=strstr(src,suffix);
-    if(ss && strcmp(ss,suffix)==0){
-       char className[255];
-       memcpy(className,src+1,strlen(src)-1-strlen(suffix));
-       className[strlen(src)-1-strlen(suffix)]='\0';
-       return n_strdup(className);
-    }
-    return NULL;
-}
-
-//替换
-//在主机设备函数中调用super会生成以下两条主机的gimple,现在替换为设备的gimple
-//void __host__ __device__ setdata()
-//{
-//   n_debug("mtcsreplace.c this is hd func\n);
-//}
-//void __global__ getData()
-//{
-//    super$->setdata();
-//}
-//1.gimple_assign <var_decl, _TSecond_parent__superFuncAddressArray.2_1, _TSecond_parent__superFuncAddressArray, NULL, NULL>
-//2.gimple_assign <mem_ref, _2, MEM[(long unsigned int *)_TSecond_parent__superFuncAddressArray.2_1 + 32B], NULL, NULL>
-//为
-//gimple_assign <array_ref, _1, _TSecond_parent__superDeviceAddressArray[4], NULL, NULL>
-void mtcs_replace_parent_device_func_array(MtcsReplace *self,struct cgraph_node *newNode)
-{
-   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
-   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
-   MtcsTree *mtcsTree=mtcs_target_get_tree(mtcsTarget);
-
-   static char *suffix=NULL;
-   //suffix="_parent__superFuncAddressArray";
-   if(!suffix)
-      suffix=n_strdup_printf("_parent_%s",AET_SUPER_FUNC_ADDRESS_ARRAY);
-   tree fndecl=newNode->decl;
-   struct function *nodeFun = DECL_STRUCT_FUNCTION (fndecl);
-   gcc_assert(nodeFun==cfun);
-   basic_block bb;
-   gimple_stmt_iterator gsi;
-
-   nboolean go=FALSE;
-   FOR_EACH_BB_FN (bb, nodeFun){
-      for (gsi = gsi_start_bb (bb); !gsi_end_p (gsi); gsi_next (&gsi)){
-         gimple *stmt = gsi_stmt (gsi);
-         if (!is_gimple_assign (stmt))
-            continue;
-         tree lhs =  gimple_assign_lhs (stmt);
-         tree rhs =  gimple_assign_rhs1 (stmt);
-         if(VAR_P(rhs) && DECL_NAME(rhs)){
-            char *name=IDENTIFIER_POINTER(DECL_NAME(rhs));
-            char *className=getClassName(name,suffix);
-            if(className){
-               //移走 gimple_assign <var_decl, _TSecond_parent__superFuncAddressArray.2_1, _TSecond_parent__superFuncAddressArray, NULL, NULL>
-               unlink_stmt_vdef (stmt);//要加 unlink_stmt_vdef release_defs 否则在verify_ssa 报 错误：定义缺失 bug 014
-               gsi_remove (&gsi, true);
-               release_defs (stmt);
-               //stm1 是 gimple_assign <mem_ref, _2, MEM[(long unsigned int *)_TSecond_parent__superFuncAddressArray.2_1 + 32B], NULL, NULL>
-               gimple *stmt1 = gsi_stmt (gsi);
-               tree lhs1 =  gimple_assign_lhs (stmt1);
-               tree rhs1 =  gimple_assign_rhs1 (stmt1);
-               tree op0= TREE_OPERAND (rhs1, 0);
-               tree op1= TREE_OPERAND (rhs1, 1);
-               unsigned HOST_WIDE_INT bitIndex = tree_to_uhwi (op1);
-               //，因为主机_TSecond_parent__superFuncAddressArray是指针，除8转成
-               // _TSecond_parent__superDeviceAddressArray中的索引,该索引值是setdata作为主机函数在NPtrArray的序号。
-               //NPtrArray *fields = getFields(self,className) 见supercall.c
-               //setdata作为设备函数在类中的名字是setdata_device，在NPtrArray的序号比作为主机的setdata多1，所以作为设备
-               //函数调用_TSecond_parent__superDeviceAddressArray的元素要加1
-               tree index_expr=mtcs_tree_build_int_cst/*!build_int_cst*/(mtcsTree,integer_type_node,bitIndex/BITS_PER_UNIT+1);
-               AetMediatorUser *mediatorUser =(AetMediatorUser *)mtcs_compile_get();
-               AetMediator *mediator = mediatorUser->mediator;
-               tree  parentDeviceVarDecl = aet_mediator_get_parent_device_array_decl(mediator,className,mediatorUser);
-
-               tree ref = build4 (ARRAY_REF, long_unsigned_type_node,
-                 parentDeviceVarDecl, index_expr, NULL_TREE, NULL_TREE);
-               tree ssa=make_ssa_name (long_unsigned_type_node, NULL);
-               gimple *newg= gimple_build_assign (ssa,ARRAY_REF,ref);
-               //gimple_move_vops 重要否则 tree-into-ssa.c  update_ssa need_ssa_update_p 是真。
-               //calculate_dominance_info checking_verify_dominators检查通不过
-               gimple_move_vops (newg, stmt1);
-               gsi_insert_before (&gsi, newg, GSI_SAME_STMT);
-               unlink_stmt_vdef (stmt1);
-               gsi_remove (&gsi, true);
-               release_defs (stmt1);
-               gimple *stmt2 = gsi_stmt (gsi);
-               gimple_assign_set_rhs1(stmt2,ssa);
-               update_stmt (stmt2);
-            }
-         }
-      }
-   }
 }
 
 /**
@@ -1176,8 +1081,9 @@ impl$ TFirst{
        Target.ldcs((int4 *)ptr);
     }
 };
+ * 调用该方法时处理目标符号表，不是主机符号表
  */
-nuint mtcs_replace_replace_intrinsic(MtcsReplace *self,gcall *call)
+cgraph_node *mtcs_replace_replace_intrinsic(MtcsReplace *self,gcall *call)
 {
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
@@ -1210,13 +1116,13 @@ nuint mtcs_replace_replace_intrinsic(MtcsReplace *self,gcall *call)
       gimple_call_reset_alias_info (call);
       gimple_call_set_fndecl (call, miifndecl);
       cgraph_update_edges_for_call_stmt (call, miifndecl, call);
-      return 1;
+      return cnode;
    }else{
       const char *platName =  mtcs_target_get_platform_name(mtcsTarget);
       const char *isa = mtcs_target_get_isa_string(mtcsTarget);
       error_at(gimple_location(call),"mic类中的 intrinsic 方法在平台%s(%s)中还没有实现，或参数与实现不区配。",platName,isa);
    }
-   return 0;
+   return NULL;
 }
 
 
@@ -1228,28 +1134,28 @@ static location_t remap_location (location_t locus, copy_body_data *id);
 
 /* Call redirect_call_stmt_to_callee on all calls in BB.  */
 
-static void redirect_all_calls_new (copy_body_data * id, basic_block bb)
+static void redirect_all_calls_new (MtcsReplace *self,copy_body_data * id, basic_block bb)
 {
-  gimple_stmt_iterator si;
-  gimple *last = last_nondebug_stmt (bb);
-  for (si = gsi_start_bb (bb); !gsi_end_p (si); gsi_next (&si))
-    {
-      gimple *stmt = gsi_stmt (si);
-      if (is_gimple_call (stmt))
-   {
-     struct cgraph_edge *edge = id->dst_node->get_edge (stmt);
-     if (edge)
-       {
-         if (!id->killed_new_ssa_names)
-      id->killed_new_ssa_names = new hash_set<tree> (16);
-         cgraph_edge::redirect_call_stmt_to_callee (edge,
-      id->killed_new_ssa_names);
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsCgraph *mtcsCgraph = mtcs_target_get_cgraph(mtcsTarget);
 
-         if (stmt == last && id->call_stmt && maybe_clean_eh_stmt (stmt))
-      gimple_purge_dead_eh_edges (bb);
-       }
+   gimple_stmt_iterator si;
+   gimple *last = last_nondebug_stmt (bb);
+   for (si = gsi_start_bb (bb); !gsi_end_p (si); gsi_next (&si)){
+      gimple *stmt = gsi_stmt (si);
+      if (is_gimple_call (stmt)){
+         struct cgraph_edge *edge = id->dst_node->get_edge (stmt);
+         if (edge){
+            if (!id->killed_new_ssa_names)
+               id->killed_new_ssa_names = new hash_set<tree> (16);
+            //cgraph_edge::redirect_call_stmt_to_callee (edge,id->killed_new_ssa_names);
+            mtcs_cgraph_redirect_call_stmt_to_callee(mtcsCgraph,edge,id->killed_new_ssa_names);
+            if (stmt == last && id->call_stmt && maybe_clean_eh_stmt (stmt))
+               gimple_purge_dead_eh_edges (bb);
+         }
+      }
    }
-    }
 }
 
 /* Copy the debug STMT using ID.  We deal with these statements in a
@@ -1259,97 +1165,79 @@ static void redirect_all_calls_new (copy_body_data * id, basic_block bb)
    this arises, we drop the VALUE expression altogether.  */
 static void copy_debug_stmt (gdebug *stmt, copy_body_data *id)
 {
-  tree t, *n;
-  struct walk_stmt_info wi;
+   tree t, *n;
+   struct walk_stmt_info wi;
 
-  if (tree block = gimple_block (stmt))
-    {
+   if (tree block = gimple_block (stmt)){
       n = id->decl_map->get (block);
       gimple_set_block (stmt, n ? *n : id->block);
-    }
-
-  if (gimple_debug_nonbind_marker_p (stmt))
-    {
-      if (id->call_stmt && !gimple_block (stmt))
-   {
-     gimple_stmt_iterator gsi = gsi_for_stmt (stmt);
-     gsi_remove (&gsi, true);
    }
+
+   if (gimple_debug_nonbind_marker_p (stmt)){
+      if (id->call_stmt && !gimple_block (stmt)){
+         gimple_stmt_iterator gsi = gsi_for_stmt (stmt);
+         gsi_remove (&gsi, true);
+      }
       return;
-    }
+   }
 
-  /* Remap all the operands in COPY.  */
-  memset (&wi, 0, sizeof (wi));
-  wi.info = id;
+   /* Remap all the operands in COPY.  */
+   memset (&wi, 0, sizeof (wi));
+   wi.info = id;
 
-  processing_debug_stmt = 1;
+   processing_debug_stmt = 1;
 
-  if (gimple_debug_source_bind_p (stmt))
-    t = gimple_debug_source_bind_get_var (stmt);
-  else if (gimple_debug_bind_p (stmt))
-    t = gimple_debug_bind_get_var (stmt);
-  else
-    gcc_unreachable ();
+   if (gimple_debug_source_bind_p (stmt))
+      t = gimple_debug_source_bind_get_var (stmt);
+   else if (gimple_debug_bind_p (stmt))
+      t = gimple_debug_bind_get_var (stmt);
+   else
+      gcc_unreachable ();
 
-  if (TREE_CODE (t) == PARM_DECL
-      && id->debug_map
-      && (n = id->debug_map->get (t)))
-    {
+   if (TREE_CODE (t) == PARM_DECL && id->debug_map && (n = id->debug_map->get (t))){
       gcc_assert (VAR_P (*n));
       t = *n;
-    }
-  else if (VAR_P (t) && !is_global_var (t) && !id->decl_map->get (t))
-    /* T is a non-localized variable.  */;
-  else
-    walk_tree (&t, remap_gimple_op_r, &wi, NULL);
+   }else if (VAR_P (t) && !is_global_var (t) && !id->decl_map->get (t))
+      /* T is a non-localized variable.  */;
+   else
+      walk_tree (&t, remap_gimple_op_r, &wi, NULL);
 
-  if (gimple_debug_bind_p (stmt))
-    {
+   if (gimple_debug_bind_p (stmt)){
       gimple_debug_bind_set_var (stmt, t);
 
       if (gimple_debug_bind_has_value_p (stmt))
-   walk_tree (gimple_debug_bind_get_value_ptr (stmt),
-         remap_gimple_op_r, &wi, NULL);
+         walk_tree (gimple_debug_bind_get_value_ptr (stmt),remap_gimple_op_r, &wi, NULL);
 
       /* Punt if any decl couldn't be remapped.  */
       if (processing_debug_stmt < 0)
-   gimple_debug_bind_reset_value (stmt);
-    }
-  else if (gimple_debug_source_bind_p (stmt))
-    {
+         gimple_debug_bind_reset_value (stmt);
+   }else if (gimple_debug_source_bind_p (stmt)){
       gimple_debug_source_bind_set_var (stmt, t);
       /* When inlining and source bind refers to one of the optimized
-    away parameters, change the source bind into normal debug bind
-    referring to the corresponding DEBUG_EXPR_DECL that should have
-    been bound before the call stmt.  */
+      away parameters, change the source bind into normal debug bind
+      referring to the corresponding DEBUG_EXPR_DECL that should have
+      been bound before the call stmt.  */
       t = gimple_debug_source_bind_get_value (stmt);
-      if (t != NULL_TREE
-     && TREE_CODE (t) == PARM_DECL
-     && id->call_stmt)
-   {
-     vec<tree, va_gc> **debug_args = decl_debug_args_lookup (id->src_fn);
-     unsigned int i;
-     if (debug_args != NULL)
-       {
-         for (i = 0; i < vec_safe_length (*debug_args); i += 2)
-      if ((**debug_args)[i] == DECL_ORIGIN (t)
-          && TREE_CODE ((**debug_args)[i + 1]) == DEBUG_EXPR_DECL)
-        {
-          t = (**debug_args)[i + 1];
-          stmt->subcode = GIMPLE_DEBUG_BIND;
-          gimple_debug_bind_set_value (stmt, t);
-          break;
-        }
-       }
-   }
+      if (t != NULL_TREE && TREE_CODE (t) == PARM_DECL && id->call_stmt) {
+         vec<tree, va_gc> **debug_args = decl_debug_args_lookup (id->src_fn);
+         unsigned int i;
+         if (debug_args != NULL){
+            for (i = 0; i < vec_safe_length (*debug_args); i += 2)
+               if ((**debug_args)[i] == DECL_ORIGIN (t) && TREE_CODE ((**debug_args)[i + 1]) == DEBUG_EXPR_DECL){
+                  t = (**debug_args)[i + 1];
+                  stmt->subcode = GIMPLE_DEBUG_BIND;
+                  gimple_debug_bind_set_value (stmt, t);
+                  break;
+               }
+         }
+      }
       if (gimple_debug_source_bind_p (stmt))
-   walk_tree (gimple_debug_source_bind_get_value_ptr (stmt),
-         remap_gimple_op_r, &wi, NULL);
-    }
+         walk_tree (gimple_debug_source_bind_get_value_ptr (stmt), remap_gimple_op_r, &wi, NULL);
+   }
 
-  processing_debug_stmt = 0;
+   processing_debug_stmt = 0;
 
-  update_stmt (stmt);
+   update_stmt (stmt);
 }
 
 /* Add to BINDINGS a debug stmt resetting SRCVAR if inlining might
@@ -1919,20 +1807,19 @@ update_ssa_across_abnormal_edges (basic_block bb, basic_block ret_bb,
 
 static location_t remap_location (location_t locus, copy_body_data *id)
 {
-  if (LOCATION_BLOCK (locus))
-    {
+   if (LOCATION_BLOCK (locus)){
       tree *n = id->decl_map->get (LOCATION_BLOCK (locus));
       gcc_assert (n);
       if (*n)
-   return set_block (locus, *n);
-    }
+         return set_block (locus, *n);
+   }
 
-  locus = LOCATION_LOCUS (locus);
+   locus = LOCATION_LOCUS (locus);
 
-  if (locus != UNKNOWN_LOCATION && id->block)
-    return set_block (locus, id->block);
+   if (locus != UNKNOWN_LOCATION && id->block)
+      return set_block (locus, id->block);
 
-  return locus;
+   return locus;
 }
 
 /* Copy edges from BB into its copy constructed earlier, scale profile
@@ -1940,56 +1827,56 @@ static location_t remap_location (location_t locus, copy_body_data *id)
    pointers to point to the copies of each BB.  Return true if any
    debug stmts are left after a statement that must end the basic block.  */
 
-static bool
-copy_edges_for_bb (basic_block bb, profile_count num, profile_count den,
+static bool copy_edges_for_bb (MtcsReplace *self,basic_block bb, profile_count num, profile_count den,
          basic_block ret_bb, basic_block abnormal_goto_dest,
          copy_body_data *id)
 {
-  basic_block new_bb = (basic_block) bb->aux;
-  edge_iterator ei;
-  edge old_edge;
-  gimple_stmt_iterator si;
-  bool need_debug_cleanup = false;
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsCfgContext *mtcsCfgContext=mtcs_target_get_cfg_context(mtcsTarget);
+   MtcsCfg  *mtcsCfg=mtcs_target_get_cfg(mtcsTarget);
 
-  /* Use the indices from the original blocks to create edges for the
-     new ones.  */
-  FOR_EACH_EDGE (old_edge, ei, bb->succs)
-    if (!(old_edge->flags & EDGE_EH))
-      {
-   edge new_edge;
-   int flags = old_edge->flags;
-   location_t locus = old_edge->goto_locus;
+   basic_block new_bb = (basic_block) bb->aux;
+   edge_iterator ei;
+   edge old_edge;
+   gimple_stmt_iterator si;
+   bool need_debug_cleanup = false;
 
-   /* Return edges do get a FALLTHRU flag when they get inlined.  */
-   if (old_edge->dest->index == EXIT_BLOCK
-       && !(flags & (EDGE_TRUE_VALUE|EDGE_FALSE_VALUE|EDGE_FAKE))
-       && old_edge->dest->aux != EXIT_BLOCK_PTR_FOR_FN (cfun))
-     flags |= EDGE_FALLTHRU;
+   /* Use the indices from the original blocks to create edges for the
+   new ones.  */
+   FOR_EACH_EDGE (old_edge, ei, bb->succs)
+      if (!(old_edge->flags & EDGE_EH)){
+         edge new_edge;
+         int flags = old_edge->flags;
+         location_t locus = old_edge->goto_locus;
 
-   new_edge
-     = make_edge (new_bb, (basic_block) old_edge->dest->aux, flags);
-   new_edge->probability = old_edge->probability;
-   if (!id->reset_location)
-     new_edge->goto_locus = remap_location (locus, id);
+         /* Return edges do get a FALLTHRU flag when they get inlined.  */
+         if (old_edge->dest->index == EXIT_BLOCK
+         && !(flags & (EDGE_TRUE_VALUE|EDGE_FALSE_VALUE|EDGE_FAKE))
+         && old_edge->dest->aux != EXIT_BLOCK_PTR_FOR_FN (cfun))
+            flags |= EDGE_FALLTHRU;
+
+         new_edge = mtcs_cfg_make_edge/*!make_edge*/(mtcsCfg,new_bb, (basic_block) old_edge->dest->aux, flags);
+         new_edge->probability = old_edge->probability;
+         if (!id->reset_location)
+            new_edge->goto_locus = remap_location (locus, id);
       }
 
-  if (bb->index == ENTRY_BLOCK || bb->index == EXIT_BLOCK)
-    return false;
+   if (bb->index == ENTRY_BLOCK || bb->index == EXIT_BLOCK)
+      return false;
 
-  /* When doing function splitting, we must decrease count of the return block
-     which was previously reachable by block we did not copy.  */
-  if (single_succ_p (bb) && single_succ_edge (bb)->dest->index == EXIT_BLOCK)
-    FOR_EACH_EDGE (old_edge, ei, bb->preds)
-      if (old_edge->src->index != ENTRY_BLOCK
-     && !old_edge->src->aux)
-   new_bb->count -= old_edge->count ().apply_scale (num, den);
+   /* When doing function splitting, we must decrease count of the return block
+   which was previously reachable by block we did not copy.  */
+   if (single_succ_p (bb) && single_succ_edge (bb)->dest->index == EXIT_BLOCK)
+      FOR_EACH_EDGE (old_edge, ei, bb->preds)
+         if (old_edge->src->index != ENTRY_BLOCK && !old_edge->src->aux)
+            new_bb->count -= old_edge->count ().apply_scale (num, den);
 
-  /* Walk stmts from end to start so that splitting will adjust the BB
-     pointer for each stmt at most once, even when we split the block
-     multiple times.  */
-  bool seen_nondebug = false;
-  for (si = gsi_last_bb (new_bb); !gsi_end_p (si);)
-    {
+   /* Walk stmts from end to start so that splitting will adjust the BB
+   pointer for each stmt at most once, even when we split the block
+   multiple times.  */
+   bool seen_nondebug = false;
+   for (si = gsi_last_bb (new_bb); !gsi_end_p (si);){
       bool can_throw, nonlocal_goto;
       gimple *copy_stmt = gsi_stmt (si);
 
@@ -1997,156 +1884,142 @@ copy_edges_for_bb (basic_block bb, profile_count num, profile_count den,
       gsi_prev (&si);
 
       /* If this tree could throw an exception, there are two
-         cases where we need to add abnormal edge(s): the
-         tree wasn't in a region and there is a "current
-         region" in the caller; or the original tree had
-         EH edges.  In both cases split the block after the tree,
-         and add abnormal edge(s) as needed; we need both
-         those from the callee and the caller.
-         We check whether the copy can throw, because the const
-         propagation can change an INDIRECT_REF which throws
-         into a COMPONENT_REF which doesn't.  If the copy
-         can throw, the original could also throw.  */
+      cases where we need to add abnormal edge(s): the
+      tree wasn't in a region and there is a "current
+      region" in the caller; or the original tree had
+      EH edges.  In both cases split the block after the tree,
+      and add abnormal edge(s) as needed; we need both
+      those from the callee and the caller.
+      We check whether the copy can throw, because the const
+      propagation can change an INDIRECT_REF which throws
+      into a COMPONENT_REF which doesn't.  If the copy
+      can throw, the original could also throw.  */
       can_throw = stmt_can_throw_internal (cfun, copy_stmt);
-      nonlocal_goto
-   = (stmt_can_make_abnormal_goto (copy_stmt)
-      && !computed_goto_p (copy_stmt));
+      nonlocal_goto = (stmt_can_make_abnormal_goto (copy_stmt) && !computed_goto_p (copy_stmt));
 
-      if (can_throw || nonlocal_goto)
-   {
-     /* If there's only debug insns after copy_stmt don't split
-        the block but instead mark the block for cleanup.  */
-     if (!seen_nondebug)
-       need_debug_cleanup = true;
-     else
-       {
-         /* Note that bb's predecessor edges aren't necessarily
-       right at this point; split_block doesn't care.  */
-         edge e = split_block (new_bb, copy_stmt);
-         e->dest->aux = new_bb->aux;
-         seen_nondebug = false;
-       }
-   }
+      if (can_throw || nonlocal_goto){
+         /* If there's only debug insns after copy_stmt don't split
+         the block but instead mark the block for cleanup.  */
+         if (!seen_nondebug)
+            need_debug_cleanup = true;
+         else{
+            /* Note that bb's predecessor edges aren't necessarily
+            right at this point; split_block doesn't care.  */
+            edge e = mtcs_cfg_context_split_block/*!split_block*/(mtcsCfgContext,new_bb, copy_stmt);
+            e->dest->aux = new_bb->aux;
+            seen_nondebug = false;
+         }
+      }
 
       if (!is_gimple_debug (copy_stmt))
-   seen_nondebug = true;
+         seen_nondebug = true;
 
       bool update_probs = false;
 
-      if (gimple_code (copy_stmt) == GIMPLE_EH_DISPATCH)
-   {
-     make_eh_dispatch_edges (as_a <geh_dispatch *> (copy_stmt));
-     update_probs = true;
-   }
-      else if (can_throw)
-   {
-     make_eh_edge (copy_stmt);
-     update_probs = true;
-   }
+      if (gimple_code (copy_stmt) == GIMPLE_EH_DISPATCH){
+         mtcs_cfg_make_eh_dispatch_edges/*!make_eh_dispatch_edges*/(mtcsCfg,as_a <geh_dispatch *> (copy_stmt));
+         update_probs = true;
+      }else if (can_throw){
+         mtcs_cfg_make_eh_edge/*!make_eh_edge*/(mtcsCfg,copy_stmt);
+         update_probs = true;
+      }
 
       /* EH edges may not match old edges.  Copy as much as possible.  */
-      if (update_probs)
-   {
-          edge e;
-          edge_iterator ei;
-     basic_block copy_stmt_bb = gimple_bb (copy_stmt);
+      if (update_probs){
+         edge e;
+         edge_iterator ei;
+         basic_block copy_stmt_bb = gimple_bb (copy_stmt);
 
-          FOR_EACH_EDGE (old_edge, ei, bb->succs)
+         FOR_EACH_EDGE (old_edge, ei, bb->succs)
             if ((old_edge->flags & EDGE_EH)
-      && (e = find_edge (copy_stmt_bb,
-               (basic_block) old_edge->dest->aux))
-      && (e->flags & EDGE_EH))
-         e->probability = old_edge->probability;
+                  && (e = find_edge (copy_stmt_bb,(basic_block) old_edge->dest->aux))
+                  && (e->flags & EDGE_EH))
+               e->probability = old_edge->probability;
 
-          FOR_EACH_EDGE (e, ei, copy_stmt_bb->succs)
-       if (e->flags & EDGE_EH)
-         {
-      if (!e->probability.initialized_p ())
-        e->probability = profile_probability::never ();
-      if (e->dest->index < id->add_clobbers_to_eh_landing_pads)
-        {
-          if (id->eh_landing_pad_dest == NULL)
-            id->eh_landing_pad_dest = e->dest;
-          else
-            gcc_assert (id->eh_landing_pad_dest == e->dest);
-        }
-         }
-        }
+         FOR_EACH_EDGE (e, ei, copy_stmt_bb->succs)
+            if (e->flags & EDGE_EH){
+               if (!e->probability.initialized_p ())
+                  e->probability = profile_probability::never ();
+               if (e->dest->index < id->add_clobbers_to_eh_landing_pads){
+                  if (id->eh_landing_pad_dest == NULL)
+                     id->eh_landing_pad_dest = e->dest;
+                  else
+                     gcc_assert (id->eh_landing_pad_dest == e->dest);
+               }
+            }
+      }
 
 
       /* If the call we inline cannot make abnormal goto do not add
-         additional abnormal edges but only retain those already present
-    in the original function body.  */
+      additional abnormal edges but only retain those already present
+      in the original function body.  */
       if (abnormal_goto_dest == NULL)
-   nonlocal_goto = false;
-      if (nonlocal_goto)
-   {
-     basic_block copy_stmt_bb = gimple_bb (copy_stmt);
+         nonlocal_goto = false;
+      if (nonlocal_goto){
+         basic_block copy_stmt_bb = gimple_bb (copy_stmt);
 
-     if (get_abnormal_succ_dispatcher (copy_stmt_bb))
-       nonlocal_goto = false;
-     /* ABNORMAL_DISPATCHER (1) is for longjmp/setjmp or nonlocal gotos
-        in OpenMP regions which aren't allowed to be left abnormally.
-        So, no need to add abnormal edge in that case.  */
-     else if (is_gimple_call (copy_stmt)
-         && gimple_call_internal_p (copy_stmt)
-         && (gimple_call_internal_fn (copy_stmt)
-             == IFN_ABNORMAL_DISPATCHER)
-         && gimple_call_arg (copy_stmt, 0) == boolean_true_node)
-       nonlocal_goto = false;
-     else
-       {
-         make_single_succ_edge (copy_stmt_bb, abnormal_goto_dest,
-                 EDGE_ABNORMAL);
-         gimple_call_set_ctrl_altering (copy_stmt, true);
-       }
+         if (get_abnormal_succ_dispatcher (copy_stmt_bb))
+            nonlocal_goto = false;
+         /* ABNORMAL_DISPATCHER (1) is for longjmp/setjmp or nonlocal gotos
+         in OpenMP regions which aren't allowed to be left abnormally.
+         So, no need to add abnormal edge in that case.  */
+         else if (is_gimple_call (copy_stmt)
+                  && gimple_call_internal_p (copy_stmt)
+                  && (gimple_call_internal_fn (copy_stmt) == IFN_ABNORMAL_DISPATCHER)
+                  && gimple_call_arg (copy_stmt, 0) == boolean_true_node)
+            nonlocal_goto = false;
+         else{
+            make_single_succ_edge (copy_stmt_bb, abnormal_goto_dest, EDGE_ABNORMAL);
+            gimple_call_set_ctrl_altering (copy_stmt, true);
+         }
+      }
+
+      if ((can_throw || nonlocal_goto) && gimple_in_ssa_p (cfun))
+         update_ssa_across_abnormal_edges (gimple_bb (copy_stmt), ret_bb,can_throw, nonlocal_goto);
    }
-
-      if ((can_throw || nonlocal_goto)
-     && gimple_in_ssa_p (cfun))
-   update_ssa_across_abnormal_edges (gimple_bb (copy_stmt), ret_bb,
-                 can_throw, nonlocal_goto);
-    }
-  return need_debug_cleanup;
+   return need_debug_cleanup;
 }
 
 /* Copy basic block, scale profile accordingly.  Edges will be taken care of
    later  */
-static basic_block copy_bb (copy_body_data *id, basic_block bb,
+static basic_block copy_bb (MtcsReplace *self,copy_body_data *id, basic_block bb,
          profile_count num, profile_count den)
 {
-  gimple_stmt_iterator gsi, copy_gsi, seq_gsi;
-  basic_block copy_basic_block;
-  tree decl;
-  basic_block prev;
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsCfgContext *mtcsCfgContext=mtcs_target_get_cfg_context(mtcsTarget);
 
-  profile_count::adjust_for_ipa_scaling (&num, &den);
+   gimple_stmt_iterator gsi, copy_gsi, seq_gsi;
+   basic_block copy_basic_block;
+   tree decl;
+   basic_block prev;
 
-  /* Search for previous copied basic block.  */
-  prev = bb->prev_bb;
-  while (!prev->aux)
-    prev = prev->prev_bb;
+   profile_count::adjust_for_ipa_scaling (&num, &den);
 
-  /* create_basic_block() will append every new block to
-     basic_block_info automatically.  */
-  copy_basic_block = create_basic_block (NULL, (basic_block) prev->aux);
-  copy_basic_block->count = bb->count.apply_scale (num, den);
+   /* Search for previous copied basic block.  */
+   prev = bb->prev_bb;
+   while (!prev->aux)
+      prev = prev->prev_bb;
 
-  copy_gsi = gsi_start_bb (copy_basic_block);
+   /* create_basic_block() will append every new block to
+   basic_block_info automatically.  */
+   copy_basic_block = mtcs_cfg_context_create_basic_block/*!create_basic_block*/(mtcsCfgContext,
+         NULL, (basic_block) prev->aux);
+   copy_basic_block->count = bb->count.apply_scale (num, den);
 
-  unsigned min_cond_uid = 0;
-  if (id->src_cfun->cond_uids)
-    {
+   copy_gsi = gsi_start_bb (copy_basic_block);
+
+   unsigned min_cond_uid = 0;
+   if (id->src_cfun->cond_uids){
       if (!cfun->cond_uids)
-   cfun->cond_uids = new hash_map <gcond*, unsigned> ();
+         cfun->cond_uids = new hash_map <gcond*, unsigned> ();
 
       for (auto itr : *id->src_cfun->cond_uids)
-   if (itr.second >= min_cond_uid)
-     min_cond_uid = itr.second + 1;
-    }
+         if (itr.second >= min_cond_uid)
+            min_cond_uid = itr.second + 1;
+   }
 
-  for (gsi = gsi_start_bb (bb); !gsi_end_p (gsi); gsi_next (&gsi))
-    {
+   for (gsi = gsi_start_bb (bb); !gsi_end_p (gsi); gsi_next (&gsi)){
       gimple_seq stmts;
       gimple *stmt = gsi_stmt (gsi);
       gimple *orig_stmt = stmt;
@@ -2157,541 +2030,453 @@ static basic_block copy_bb (copy_body_data *id, basic_block bb,
       stmts = remap_gimple_stmt (stmt, id);
 
       if (gimple_seq_empty_p (stmts))
-   continue;
+         continue;
 
       seq_gsi = copy_gsi;
 
-      for (stmts_gsi = gsi_start (stmts);
-      !gsi_end_p (stmts_gsi); )
-   {
-     stmt = gsi_stmt (stmts_gsi);
+      for (stmts_gsi = gsi_start (stmts); !gsi_end_p (stmts_gsi); ){
+         stmt = gsi_stmt (stmts_gsi);
 
-     /* Advance iterator now before stmt is moved to seq_gsi.  */
-     gsi_next (&stmts_gsi);
+         /* Advance iterator now before stmt is moved to seq_gsi.  */
+         gsi_next (&stmts_gsi);
 
-     if (gimple_nop_p (stmt))
-         continue;
+         if (gimple_nop_p (stmt))
+            continue;
 
-     /* If -fcondition-coverage is used, register the inlined conditions
-        in the cond->expression mapping of the caller.  The expression tag
-        is shifted conditions from the two bodies are not mixed.  */
-     if (id->src_cfun->cond_uids && is_a <gcond*> (stmt))
-       {
-         gcond *orig_cond = as_a <gcond*> (orig_stmt);
-         gcond *cond = as_a <gcond*> (stmt);
-         unsigned *v = id->src_cfun->cond_uids->get (orig_cond);
-         if (v)
-      cfun->cond_uids->put (cond, *v + min_cond_uid);
-       }
+         /* If -fcondition-coverage is used, register the inlined conditions
+         in the cond->expression mapping of the caller.  The expression tag
+         is shifted conditions from the two bodies are not mixed.  */
+         if (id->src_cfun->cond_uids && is_a <gcond*> (stmt)){
+            gcond *orig_cond = as_a <gcond*> (orig_stmt);
+            gcond *cond = as_a <gcond*> (stmt);
+            unsigned *v = id->src_cfun->cond_uids->get (orig_cond);
+            if (v)
+               cfun->cond_uids->put (cond, *v + min_cond_uid);
+         }
 
-     gimple_duplicate_stmt_histograms (cfun, stmt, id->src_cfun,
-                   orig_stmt);
+         gimple_duplicate_stmt_histograms (cfun, stmt, id->src_cfun,orig_stmt);
 
-     gsi_insert_after (&seq_gsi, stmt, GSI_NEW_STMT);
+         gsi_insert_after (&seq_gsi, stmt, GSI_NEW_STMT);
 
-     if (id->regimplify)
-       gimple_regimplify_operands (stmt, &seq_gsi);
+         if (id->regimplify)
+            gimple_regimplify_operands (stmt, &seq_gsi);
 
-     stmt_added = true;
-   }
+         stmt_added = true;
+      }
 
       if (!stmt_added)
-   continue;
+         continue;
 
       /* If copy_basic_block has been empty at the start of this iteration,
-    call gsi_start_bb again to get at the newly added statements.  */
+      call gsi_start_bb again to get at the newly added statements.  */
       if (gsi_end_p (copy_gsi))
-   copy_gsi = gsi_start_bb (copy_basic_block);
+         copy_gsi = gsi_start_bb (copy_basic_block);
       else
-   gsi_next (&copy_gsi);
+         gsi_next (&copy_gsi);
 
       /* Process the new statement.  The call to gimple_regimplify_operands
-    possibly turned the statement into multiple statements, we
-    need to process all of them.  */
-      do
-   {
-     tree fn;
-     gcall *call_stmt;
+      possibly turned the statement into multiple statements, we
+      need to process all of them.  */
+      do{
+         tree fn;
+         gcall *call_stmt;
 
-     stmt = gsi_stmt (copy_gsi);
-     call_stmt = dyn_cast <gcall *> (stmt);
-     if (call_stmt
+         stmt = gsi_stmt (copy_gsi);
+         call_stmt = dyn_cast <gcall *> (stmt);
+         if (call_stmt
          && gimple_call_va_arg_pack_p (call_stmt)
          && id->call_stmt
-         && ! gimple_call_va_arg_pack_p (id->call_stmt))
-       {
-         /* __builtin_va_arg_pack () should be replaced by
-       all arguments corresponding to ... in the caller.  */
-         tree p;
-         gcall *new_call;
-         vec<tree> argarray;
-         size_t nargs_caller = gimple_call_num_args (id->call_stmt);
-         size_t nargs = nargs_caller;
+         && ! gimple_call_va_arg_pack_p (id->call_stmt)){
+            /* __builtin_va_arg_pack () should be replaced by
+            all arguments corresponding to ... in the caller.  */
+            tree p;
+            gcall *new_call;
+            vec<tree> argarray;
+            size_t nargs_caller = gimple_call_num_args (id->call_stmt);
+            size_t nargs = nargs_caller;
 
-         for (p = DECL_ARGUMENTS (id->src_fn); p; p = DECL_CHAIN (p))
-      {
-        /* Avoid crashing on invalid IL that doesn't have a
-           varargs function or that passes not enough arguments.  */
-        if (nargs == 0)
-          break;
-        nargs--;
-      }
+            for (p = DECL_ARGUMENTS (id->src_fn); p; p = DECL_CHAIN (p)){
+               /* Avoid crashing on invalid IL that doesn't have a
+               varargs function or that passes not enough arguments.  */
+               if (nargs == 0)
+                  break;
+               nargs--;
+            }
 
-         /* Create the new array of arguments.  */
-         size_t nargs_callee = gimple_call_num_args (call_stmt);
-         size_t n = nargs + nargs_callee;
-         argarray.create (n);
-         argarray.safe_grow_cleared (n, true);
+            /* Create the new array of arguments.  */
+            size_t nargs_callee = gimple_call_num_args (call_stmt);
+            size_t n = nargs + nargs_callee;
+            argarray.create (n);
+            argarray.safe_grow_cleared (n, true);
 
-         /* Copy all the arguments before '...'  */
-         if (nargs_callee)
-      memcpy (argarray.address (),
-         gimple_call_arg_ptr (call_stmt, 0),
-         nargs_callee * sizeof (tree));
+            /* Copy all the arguments before '...'  */
+            if (nargs_callee)
+               memcpy (argarray.address (),gimple_call_arg_ptr (call_stmt, 0),nargs_callee * sizeof (tree));
 
-         /* Append the arguments passed in '...'  */
-         if (nargs)
-      memcpy (argarray.address () + nargs_callee,
-         gimple_call_arg_ptr (id->call_stmt, 0)
-         + (nargs_caller - nargs), nargs * sizeof (tree));
+            /* Append the arguments passed in '...'  */
+            if (nargs)
+               memcpy (argarray.address () + nargs_callee,
+                     gimple_call_arg_ptr (id->call_stmt, 0) + (nargs_caller - nargs), nargs * sizeof (tree));
 
-         new_call = gimple_build_call_vec (gimple_call_fn (call_stmt),
-                  argarray);
+            new_call = gimple_build_call_vec (gimple_call_fn (call_stmt),argarray);
 
-         argarray.release ();
+            argarray.release ();
 
-         /* Copy all GIMPLE_CALL flags, location and block, except
-       GF_CALL_VA_ARG_PACK.  */
-         gimple_call_copy_flags (new_call, call_stmt);
-         gimple_call_set_va_arg_pack (new_call, false);
-         gimple_call_set_fntype (new_call, gimple_call_fntype (call_stmt));
-         /* location includes block.  */
-         gimple_set_location (new_call, gimple_location (stmt));
-         gimple_call_set_lhs (new_call, gimple_call_lhs (call_stmt));
+            /* Copy all GIMPLE_CALL flags, location and block, except
+            GF_CALL_VA_ARG_PACK.  */
+            gimple_call_copy_flags (new_call, call_stmt);
+            gimple_call_set_va_arg_pack (new_call, false);
+            gimple_call_set_fntype (new_call, gimple_call_fntype (call_stmt));
+            /* location includes block.  */
+            gimple_set_location (new_call, gimple_location (stmt));
+            gimple_call_set_lhs (new_call, gimple_call_lhs (call_stmt));
 
-         gsi_replace (&copy_gsi, new_call, false);
-         stmt = new_call;
-       }
-     else if (call_stmt
+            gsi_replace (&copy_gsi, new_call, false);
+            stmt = new_call;
+         }else if (call_stmt
          && id->call_stmt
          && (decl = gimple_call_fndecl (stmt))
-         && fndecl_built_in_p (decl, BUILT_IN_VA_ARG_PACK_LEN))
-       {
-         /* __builtin_va_arg_pack_len () should be replaced by
-       the number of anonymous arguments.  */
-         size_t nargs = gimple_call_num_args (id->call_stmt);
-         tree count, p;
-         gimple *new_stmt;
+         && fndecl_built_in_p (decl, BUILT_IN_VA_ARG_PACK_LEN)){
+            /* __builtin_va_arg_pack_len () should be replaced by
+            the number of anonymous arguments.  */
+            size_t nargs = gimple_call_num_args (id->call_stmt);
+            tree count, p;
+            gimple *new_stmt;
 
-         for (p = DECL_ARGUMENTS (id->src_fn); p; p = DECL_CHAIN (p))
-      nargs--;
+            for (p = DECL_ARGUMENTS (id->src_fn); p; p = DECL_CHAIN (p))
+               nargs--;
 
-         if (!gimple_call_lhs (stmt))
-      {
-        /* Drop unused calls.  */
-        gsi_remove (&copy_gsi, false);
-        continue;
-      }
-         else if (!gimple_call_va_arg_pack_p (id->call_stmt))
-      {
-        count = build_int_cst (integer_type_node, nargs);
-        new_stmt = gimple_build_assign (gimple_call_lhs (stmt), count);
-        gsi_replace (&copy_gsi, new_stmt, false);
-        stmt = new_stmt;
-      }
-         else if (nargs != 0)
-      {
-        tree newlhs = create_tmp_reg_or_ssa_name (integer_type_node);
-        count = build_int_cst (integer_type_node, nargs);
-        new_stmt = gimple_build_assign (gimple_call_lhs (stmt),
-                    PLUS_EXPR, newlhs, count);
-        gimple_call_set_lhs (stmt, newlhs);
-        gsi_insert_after (&copy_gsi, new_stmt, GSI_NEW_STMT);
-      }
-       }
-     else if (call_stmt
-         && id->call_stmt
-         && gimple_call_internal_p (stmt))
-       switch (gimple_call_internal_fn (stmt))
-         {
-         case IFN_TSAN_FUNC_EXIT:
-      /* Drop .TSAN_FUNC_EXIT () internal calls during inlining.  */
-      gsi_remove (&copy_gsi, false);
-      continue;
-         case IFN_ASAN_MARK:
-      /* Drop .ASAN_MARK internal calls during inlining into
-         no_sanitize functions.  */
-      if (!sanitize_flags_p (SANITIZE_ADDRESS, id->dst_fn)
-          && !sanitize_flags_p (SANITIZE_HWADDRESS, id->dst_fn))
-        {
-          gsi_remove (&copy_gsi, false);
-          continue;
-        }
-      break;
-         default:
-      break;
-         }
+            if (!gimple_call_lhs (stmt)){
+               /* Drop unused calls.  */
+               gsi_remove (&copy_gsi, false);
+               continue;
+            }else if (!gimple_call_va_arg_pack_p (id->call_stmt)){
+               count = build_int_cst (integer_type_node, nargs);
+               new_stmt = gimple_build_assign (gimple_call_lhs (stmt), count);
+               gsi_replace (&copy_gsi, new_stmt, false);
+               stmt = new_stmt;
+            }else if (nargs != 0){
+               tree newlhs = create_tmp_reg_or_ssa_name (integer_type_node);
+               count = build_int_cst (integer_type_node, nargs);
+               new_stmt = gimple_build_assign (gimple_call_lhs (stmt),PLUS_EXPR, newlhs, count);
+               gimple_call_set_lhs (stmt, newlhs);
+               gsi_insert_after (&copy_gsi, new_stmt, GSI_NEW_STMT);
+            }
+         } else if (call_stmt && id->call_stmt  && gimple_call_internal_p (stmt))
+            switch (gimple_call_internal_fn (stmt)){
+               case IFN_TSAN_FUNC_EXIT:
+                  /* Drop .TSAN_FUNC_EXIT () internal calls during inlining.  */
+                  gsi_remove (&copy_gsi, false);
+                  continue;
+               case IFN_ASAN_MARK:
+                  /* Drop .ASAN_MARK internal calls during inlining into
+                  no_sanitize functions.  */
+                  if (!sanitize_flags_p (SANITIZE_ADDRESS, id->dst_fn)
+                  && !sanitize_flags_p (SANITIZE_HWADDRESS, id->dst_fn)){
+                     gsi_remove (&copy_gsi, false);
+                     continue;
+                  }
+                  break;
+               default:
+                  break;
+            }
 
-     /* Statements produced by inlining can be unfolded, especially
-        when we constant propagated some operands.  We can't fold
-        them right now for two reasons:
-        1) folding require SSA_NAME_DEF_STMTs to be correct
-        2) we can't change function calls to builtins.
-        So we just mark statement for later folding.  We mark
-        all new statements, instead just statements that has changed
-        by some nontrivial substitution so even statements made
-        foldable indirectly are updated.  If this turns out to be
-        expensive, copy_body can be told to watch for nontrivial
-        changes.  */
-     if (id->statements_to_fold)
-       id->statements_to_fold->add (stmt);
+         /* Statements produced by inlining can be unfolded, especially
+         when we constant propagated some operands.  We can't fold
+         them right now for two reasons:
+         1) folding require SSA_NAME_DEF_STMTs to be correct
+         2) we can't change function calls to builtins.
+         So we just mark statement for later folding.  We mark
+         all new statements, instead just statements that has changed
+         by some nontrivial substitution so even statements made
+         foldable indirectly are updated.  If this turns out to be
+         expensive, copy_body can be told to watch for nontrivial
+         changes.  */
+         if (id->statements_to_fold)
+            id->statements_to_fold->add (stmt);
 
-     /* We're duplicating a CALL_EXPR.  Find any corresponding
-        callgraph edges and update or duplicate them.  */
-     if (gcall *call_stmt = dyn_cast <gcall *> (stmt))
-       {
-         struct cgraph_edge *edge;
+         /* We're duplicating a CALL_EXPR.  Find any corresponding
+         callgraph edges and update or duplicate them.  */
+         if (gcall *call_stmt = dyn_cast <gcall *> (stmt)){
+            struct cgraph_edge *edge;
 
-         switch (id->transform_call_graph_edges)
-      {
-      case CB_CGE_DUPLICATE:
-        edge = id->src_node->get_edge (orig_stmt);
-        if (edge)
-          {
-            struct cgraph_edge *old_edge = edge;
+            switch (id->transform_call_graph_edges){
+               case CB_CGE_DUPLICATE:
+               edge = id->src_node->get_edge (orig_stmt);
+               if (edge){
+                  struct cgraph_edge *old_edge = edge;
 
-            /* A speculative call is consist of multiple
-          edges - indirect edge and one or more direct edges
-          Duplicate the whole thing and distribute frequencies
-          accordingly.  */
-            if (edge->speculative)
-         {
-           int n = 0;
-           profile_count direct_cnt
-             = profile_count::zero ();
+                  /* A speculative call is consist of multiple
+                  edges - indirect edge and one or more direct edges
+                  Duplicate the whole thing and distribute frequencies
+                  accordingly.  */
+                  if (edge->speculative){
+                     int n = 0;
+                     profile_count direct_cnt = profile_count::zero ();
 
-           /* First figure out the distribution of counts
-              so we can re-scale BB profile accordingly.  */
-           for (cgraph_edge *e = old_edge; e;
-                e = e->next_speculative_call_target ())
-             direct_cnt = direct_cnt + e->count;
+                     /* First figure out the distribution of counts
+                     so we can re-scale BB profile accordingly.  */
+                     for (cgraph_edge *e = old_edge; e; e = e->next_speculative_call_target ())
+                        direct_cnt = direct_cnt + e->count;
 
-           cgraph_edge *indirect
-             = old_edge->speculative_call_indirect_edge ();
-           profile_count indir_cnt = indirect->count;
+                     cgraph_edge *indirect = old_edge->speculative_call_indirect_edge ();
+                     profile_count indir_cnt = indirect->count;
 
-           /* Next iterate all direct edges, clone it and its
-              corresponding reference and update profile.  */
-           for (cgraph_edge *e = old_edge;
-                e;
-                e = e->next_speculative_call_target ())
-             {
-               profile_count cnt = e->count;
+                     /* Next iterate all direct edges, clone it and its
+                     corresponding reference and update profile.  */
+                     for (cgraph_edge *e = old_edge; e;e = e->next_speculative_call_target ()){
+                        profile_count cnt = e->count;
 
-               id->dst_node->clone_reference
-             (e->speculative_call_target_ref (), stmt);
-               edge = e->clone (id->dst_node, call_stmt,
-                      gimple_uid (stmt), num, den,
-                      true);
-               profile_probability prob
-             = cnt.probability_in (direct_cnt
-                         + indir_cnt);
-               edge->count
-             = copy_basic_block->count.apply_probability
-                (prob);
-               n++;
-             }
-           gcc_checking_assert
-             (indirect->num_speculative_call_targets_p ()
-              == n);
+                        id->dst_node->clone_reference (e->speculative_call_target_ref (), stmt);
+                        edge = e->clone (id->dst_node, call_stmt, gimple_uid (stmt), num, den,true);
+                        profile_probability prob = cnt.probability_in (direct_cnt + indir_cnt);
+                        edge->count = copy_basic_block->count.apply_probability (prob);
+                        n++;
+                     }
+                     gcc_checking_assert (indirect->num_speculative_call_targets_p () == n);
 
-           /* Duplicate the indirect edge after all direct edges
-              cloned.  */
-           indirect = indirect->clone (id->dst_node, call_stmt,
-                        gimple_uid (stmt),
-                        num, den,
-                        true);
+                     /* Duplicate the indirect edge after all direct edges
+                     cloned.  */
+                     indirect = indirect->clone (id->dst_node, call_stmt, gimple_uid (stmt),num, den,true);
 
-           profile_probability prob
-              = indir_cnt.probability_in (direct_cnt
-                      + indir_cnt);
-           indirect->count
-              = copy_basic_block->count.apply_probability (prob);
-         }
-            else
-         {
-           edge = edge->clone (id->dst_node, call_stmt,
-                     gimple_uid (stmt),
-                     num, den,
-                     true);
-           edge->count = copy_basic_block->count;
-         }
-          }
-        break;
+                     profile_probability prob = indir_cnt.probability_in (direct_cnt + indir_cnt);
+                     indirect->count = copy_basic_block->count.apply_probability (prob);
+                  }else{
+                     edge = edge->clone (id->dst_node, call_stmt,gimple_uid (stmt),num, den,true);
+                     edge->count = copy_basic_block->count;
+                  }
+               }
+               break;
 
-      case CB_CGE_MOVE_CLONES:
-        id->dst_node->set_call_stmt_including_clones (orig_stmt,
-                        call_stmt);
-        edge = id->dst_node->get_edge (stmt);
-        break;
+               case CB_CGE_MOVE_CLONES:
+                  id->dst_node->set_call_stmt_including_clones (orig_stmt,call_stmt);
+                  edge = id->dst_node->get_edge (stmt);
+                  break;
 
-      case CB_CGE_MOVE:
-        edge = id->dst_node->get_edge (orig_stmt);
-        if (edge)
-          edge = cgraph_edge::set_call_stmt (edge, call_stmt);
-        break;
+               case CB_CGE_MOVE:
+                  edge = id->dst_node->get_edge (orig_stmt);
+                  if (edge)
+                     edge = cgraph_edge::set_call_stmt (edge, call_stmt);
+                  break;
 
-      default:
-        gcc_unreachable ();
-      }
+               default:
+                  gcc_unreachable ();
+            }
 
-         /* Constant propagation on argument done during inlining
-       may create new direct call.  Produce an edge for it.  */
-         // n_debug("tree-inline.cc copy_bb 00 edge:%p %d id->dst_node->definition:%d %d\n",edge,
-               // id->transform_call_graph_edges == CB_CGE_MOVE_CLONES,
-              //  id->dst_node->definition,
-              //  gimple_call_fndecl (stmt) != NULL);
-         // if(edge)
-           //  n_debug("tree-inline.cc copy_11 edge->indirect_inlining_edge:%d\n",edge->indirect_inlining_edge);
+            /* Constant propagation on argument done during inlining
+            may create new direct call.  Produce an edge for it.  */
+            // n_debug("tree-inline.cc copy_bb 00 edge:%p %d id->dst_node->definition:%d %d\n",edge,
+            // id->transform_call_graph_edges == CB_CGE_MOVE_CLONES,
+            //  id->dst_node->definition,
+            //  gimple_call_fndecl (stmt) != NULL);
+            // if(edge)
+            //  n_debug("tree-inline.cc copy_11 edge->indirect_inlining_edge:%d\n",edge->indirect_inlining_edge);
 
-         if ((!edge
-         || (edge->indirect_inlining_edge
-             && id->transform_call_graph_edges == CB_CGE_MOVE_CLONES))
-        && id->dst_node->definition
-        && (fn = gimple_call_fndecl (stmt)) != NULL)
-      {
-        struct cgraph_node *dest = cgraph_node::get_create (fn);
-        //n_debug("tree-inline.cc copy_bb 22 %p definition:%d %d\n",dest,dest->definition,dest->address_taken);
-       // aet_print_gimple(stmt);
-       // aet_print_tree(fn);
-       // if(id && id->src_node){
-        //    n_debug("tree-inline.cc copy_bb 33 src_node:%p %s %d dest_node:%p %s %d \n",
-                 //id->src_node, id->src_node->name(),id->src_node->definition,id->dst_node,id->dst_node->name(),id->dst_node->definition);
-        //}
+            if ((!edge || (edge->indirect_inlining_edge
+            && id->transform_call_graph_edges == CB_CGE_MOVE_CLONES))
+            && id->dst_node->definition
+            && (fn = gimple_call_fndecl (stmt)) != NULL){
+               struct cgraph_node *dest = cgraph_node::get_create (fn);
+               //n_debug("mtcsreplace.c copy_bb 22 %p definition:%d %d\n",dest,dest->definition,dest->address_taken);
+               // aet_print_gimple(stmt);
+               // aet_print_tree(fn);
+               // if(id && id->src_node){
+               //    n_debug("tree-inline.cc copy_bb 33 src_node:%p %s %d dest_node:%p %s %d \n",
+               //id->src_node, id->src_node->name(),id->src_node->definition,id->dst_node,id->dst_node->name(),id->dst_node->definition);
+               //}
 
-        /* We have missing edge in the callgraph.  This can happen
-           when previous inlining turned an indirect call into a
-           direct call by constant propagating arguments or we are
-           producing dead clone (for further cloning).  In all
-           other cases we hit a bug (incorrect node sharing is the
-           most common reason for missing edges).  */
-        gcc_assert (!dest->definition
+               /* We have missing edge in the callgraph.  This can happen
+               when previous inlining turned an indirect call into a
+               direct call by constant propagating arguments or we are
+               producing dead clone (for further cloning).  In all
+               other cases we hit a bug (incorrect node sharing is the
+               most common reason for missing edges).  */
+               gcc_assert (!dest->definition
                || dest->address_taken
                || !id->src_node->definition
                || !id->dst_node->definition);
-        if (id->transform_call_graph_edges == CB_CGE_MOVE_CLONES)
-          id->dst_node->create_edge_including_clones
-            (dest, orig_stmt, call_stmt, bb->count,
-             CIF_ORIGINALLY_INDIRECT_CALL);
-        else
-          id->dst_node->create_edge (dest, call_stmt,
-               bb->count)->inline_failed
-            = CIF_ORIGINALLY_INDIRECT_CALL;
-        if (dump_file)
-          {
-            fprintf (dump_file, "Created new direct edge to %s\n",
-                dest->dump_name ());
-          }
-      }
-
-         notice_special_calls (as_a <gcall *> (stmt));
-       }
-
-     maybe_duplicate_eh_stmt_fn (cfun, stmt, id->src_cfun, orig_stmt,
-                  id->eh_map, id->eh_lp_nr);
-
-     gsi_next (&copy_gsi);
-   }
-      while (!gsi_end_p (copy_gsi));
+               if (id->transform_call_graph_edges == CB_CGE_MOVE_CLONES)
+                  id->dst_node->create_edge_including_clones (dest, orig_stmt, call_stmt, bb->count,CIF_ORIGINALLY_INDIRECT_CALL);
+               else
+                  id->dst_node->create_edge (dest, call_stmt,bb->count)->inline_failed = CIF_ORIGINALLY_INDIRECT_CALL;
+               if (dump_file){
+                  fprintf (dump_file, "Created new direct edge to %s\n",
+                  dest->dump_name ());
+               }
+            }
+            notice_special_calls (as_a <gcall *> (stmt));
+         }
+         maybe_duplicate_eh_stmt_fn (cfun, stmt, id->src_cfun, orig_stmt,id->eh_map, id->eh_lp_nr);
+         gsi_next (&copy_gsi);
+      }while (!gsi_end_p (copy_gsi));
 
       copy_gsi = gsi_last_bb (copy_basic_block);
-    }
+   }
 
-  return copy_basic_block;
+   return copy_basic_block;
 }
 
 /* Wrapper for remap_decl so it can be used as a callback.  */
-
-static tree
-remap_decl_1 (tree decl, void *data)
+static tree remap_decl_1 (tree decl, void *data)
 {
-  return remap_decl (decl, (copy_body_data *) data);
+   return remap_decl (decl, (copy_body_data *) data);
 }
 
 
 /* Make a copy of the body of FN so that it can be inserted inline in
    another function.  Walks FN via CFG, returns new fndecl.  */
 
-static tree
-copy_cfg_body (copy_body_data * id,
+static tree copy_cfg_body (MtcsReplace *self,copy_body_data * id,
           basic_block entry_block_map, basic_block exit_block_map,
           basic_block new_entry)
 {
-  tree callee_fndecl = id->src_fn;
-  /* Original cfun for the callee, doesn't change.  */
-  struct function *src_cfun = DECL_STRUCT_FUNCTION (callee_fndecl);
-  struct function *cfun_to_copy;
-  basic_block bb;
-  tree new_fndecl = NULL;
-  bool need_debug_cleanup = false;
-  int last;
-  profile_count den = ENTRY_BLOCK_PTR_FOR_FN (src_cfun)->count;
-  profile_count num = entry_block_map->count;
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsCfgContext *mtcsCfgContext = mtcs_target_get_cfg_context(mtcsTarget);
+   MtcsCfg  *mtcsCfg=mtcs_target_get_cfg(mtcsTarget);
 
-  cfun_to_copy = id->src_cfun = DECL_STRUCT_FUNCTION (callee_fndecl);
+   tree callee_fndecl = id->src_fn;
+   /* Original cfun for the callee, doesn't change.  */
+   struct function *src_cfun = DECL_STRUCT_FUNCTION (callee_fndecl);
+   struct function *cfun_to_copy;
+   basic_block bb;
+   tree new_fndecl = NULL;
+   bool need_debug_cleanup = false;
+   int last;
+   profile_count den = ENTRY_BLOCK_PTR_FOR_FN (src_cfun)->count;
+   profile_count num = entry_block_map->count;
 
-  /* Register specific tree functions.  */
-  gimple_register_cfg_hooks ();
+   cfun_to_copy = id->src_cfun = DECL_STRUCT_FUNCTION (callee_fndecl);
 
-  /* If we are inlining just region of the function, make sure to connect
-     new entry to ENTRY_BLOCK_PTR_FOR_FN (cfun).  Since new entry can be
-     part of loop, we must compute frequency and probability of
-     ENTRY_BLOCK_PTR_FOR_FN (cfun) based on the frequencies and
-     probabilities of edges incoming from nonduplicated region.  */
-  if (new_entry)
-    {
+   /* Register specific tree functions.  */
+   //gimple_register_cfg_hooks ();
+   mtcs_cfg_context_change_gimple_state/*!gimple_register_cfg_hooks*/(mtcsCfgContext);
+
+
+   /* If we are inlining just region of the function, make sure to connect
+   new entry to ENTRY_BLOCK_PTR_FOR_FN (cfun).  Since new entry can be
+   part of loop, we must compute frequency and probability of
+   ENTRY_BLOCK_PTR_FOR_FN (cfun) based on the frequencies and
+   probabilities of edges incoming from nonduplicated region.  */
+   if (new_entry){
       edge e;
       edge_iterator ei;
       den = profile_count::zero ();
 
       FOR_EACH_EDGE (e, ei, new_entry->preds)
-   if (!e->src->aux)
-     den += e->count ();
+         if (!e->src->aux)
+            den += e->count ();
       ENTRY_BLOCK_PTR_FOR_FN (cfun)->count = den;
-    }
+   }
 
-  profile_count::adjust_for_ipa_scaling (&num, &den);
+   profile_count::adjust_for_ipa_scaling (&num, &den);
 
-  /* Must have a CFG here at this point.  */
-  gcc_assert (ENTRY_BLOCK_PTR_FOR_FN
-         (DECL_STRUCT_FUNCTION (callee_fndecl)));
+   /* Must have a CFG here at this point.  */
+   gcc_assert (ENTRY_BLOCK_PTR_FOR_FN (DECL_STRUCT_FUNCTION (callee_fndecl)));
 
 
-  ENTRY_BLOCK_PTR_FOR_FN (cfun_to_copy)->aux = entry_block_map;
-  EXIT_BLOCK_PTR_FOR_FN (cfun_to_copy)->aux = exit_block_map;
-  entry_block_map->aux = ENTRY_BLOCK_PTR_FOR_FN (cfun_to_copy);
-  exit_block_map->aux = EXIT_BLOCK_PTR_FOR_FN (cfun_to_copy);
+   ENTRY_BLOCK_PTR_FOR_FN (cfun_to_copy)->aux = entry_block_map;
+   EXIT_BLOCK_PTR_FOR_FN (cfun_to_copy)->aux = exit_block_map;
+   entry_block_map->aux = ENTRY_BLOCK_PTR_FOR_FN (cfun_to_copy);
+   exit_block_map->aux = EXIT_BLOCK_PTR_FOR_FN (cfun_to_copy);
 
-  /* Duplicate any exception-handling regions.  */
-  if (cfun->eh)
-    id->eh_map = duplicate_eh_regions (cfun_to_copy, NULL, id->eh_lp_nr,
-                   remap_decl_1, id);
+   /* Duplicate any exception-handling regions.  */
+   if (cfun->eh)
+      id->eh_map = duplicate_eh_regions (cfun_to_copy, NULL, id->eh_lp_nr,remap_decl_1, id);
 
-  /* Use aux pointers to map the original blocks to copy.  */
-  FOR_EACH_BB_FN (bb, cfun_to_copy)
-    if (!id->blocks_to_copy || bitmap_bit_p (id->blocks_to_copy, bb->index))
-      {
-   basic_block new_bb = copy_bb (id, bb, num, den);
-   bb->aux = new_bb;
-   new_bb->aux = bb;
-   new_bb->loop_father = entry_block_map->loop_father;
+   /* Use aux pointers to map the original blocks to copy.  */
+   FOR_EACH_BB_FN (bb, cfun_to_copy)
+      if (!id->blocks_to_copy || bitmap_bit_p (id->blocks_to_copy, bb->index)){
+         basic_block new_bb = copy_bb(self,id, bb, num, den);
+         bb->aux = new_bb;
+         new_bb->aux = bb;
+         new_bb->loop_father = entry_block_map->loop_father;
       }
 
-  last = last_basic_block_for_fn (cfun);
+   last = last_basic_block_for_fn (cfun);
 
-  /* Now that we've duplicated the blocks, duplicate their edges.  */
-  basic_block abnormal_goto_dest = NULL;
-  if (id->call_stmt
-      && stmt_can_make_abnormal_goto (id->call_stmt))
-    {
+   /* Now that we've duplicated the blocks, duplicate their edges.  */
+   basic_block abnormal_goto_dest = NULL;
+   if (id->call_stmt && stmt_can_make_abnormal_goto (id->call_stmt)){
       gimple_stmt_iterator gsi = gsi_for_stmt (id->call_stmt);
 
       bb = gimple_bb (id->call_stmt);
       gsi_next (&gsi);
       if (gsi_end_p (gsi))
-   abnormal_goto_dest = get_abnormal_succ_dispatcher (bb);
-    }
-  FOR_ALL_BB_FN (bb, cfun_to_copy)
-    if (!id->blocks_to_copy
-   || (bb->index > 0 && bitmap_bit_p (id->blocks_to_copy, bb->index)))
-      need_debug_cleanup |= copy_edges_for_bb (bb, num, den, exit_block_map,
-                      abnormal_goto_dest, id);
+         abnormal_goto_dest = get_abnormal_succ_dispatcher (bb);
+   }
+   FOR_ALL_BB_FN (bb, cfun_to_copy)
+      if (!id->blocks_to_copy || (bb->index > 0 && bitmap_bit_p (id->blocks_to_copy, bb->index)))
+         need_debug_cleanup |= copy_edges_for_bb(self,bb, num, den, exit_block_map,abnormal_goto_dest, id);
 
-  if (id->eh_landing_pad_dest)
-    {
+   if (id->eh_landing_pad_dest){
       add_clobbers_to_eh_landing_pad (id);
       id->eh_landing_pad_dest = NULL;
-    }
+   }
 
-  if (new_entry)
-    {
-      edge e = make_edge (entry_block_map, (basic_block)new_entry->aux,
-           EDGE_FALLTHRU);
+   if (new_entry){
+      edge e = mtcs_cfg_make_edge/*!make_edge*/(mtcsCfg,entry_block_map,
+            (basic_block)new_entry->aux, EDGE_FALLTHRU);
       e->probability = profile_probability::always ();
-    }
+   }
 
-  /* Duplicate the loop tree, if available and wanted.  */
-  if (loops_for_fn (src_cfun) != NULL
-      && current_loops != NULL)
-    {
-      copy_loops (id, entry_block_map->loop_father,
-        get_loop (src_cfun, 0));
+   /* Duplicate the loop tree, if available and wanted.  */
+   if (loops_for_fn (src_cfun) != NULL  && current_loops != NULL){
+      copy_loops (id, entry_block_map->loop_father,get_loop (src_cfun, 0));
       /* Defer to cfgcleanup to update loop-father fields of basic-blocks.  */
       loops_state_set (LOOPS_NEED_FIXUP);
-    }
+   }
 
-  /* If the loop tree in the source function needed fixup, mark the
-     destination loop tree for fixup, too.  */
-  if (loops_for_fn (src_cfun)->state & LOOPS_NEED_FIXUP)
-    loops_state_set (LOOPS_NEED_FIXUP);
+   /* If the loop tree in the source function needed fixup, mark the
+   destination loop tree for fixup, too.  */
+   if (loops_for_fn (src_cfun)->state & LOOPS_NEED_FIXUP)
+      loops_state_set (LOOPS_NEED_FIXUP);
 
-  if (gimple_in_ssa_p (cfun))
-    FOR_ALL_BB_FN (bb, cfun_to_copy)
-      if (!id->blocks_to_copy
-     || (bb->index > 0 && bitmap_bit_p (id->blocks_to_copy, bb->index)))
-   copy_phis_for_bb (bb, id);
+   if (gimple_in_ssa_p (cfun))
+      FOR_ALL_BB_FN (bb, cfun_to_copy)
+         if (!id->blocks_to_copy || (bb->index > 0 && bitmap_bit_p (id->blocks_to_copy, bb->index)))
+            copy_phis_for_bb (bb, id);
 
-  FOR_ALL_BB_FN (bb, cfun_to_copy)
-    if (bb->aux)
-      {
-   if (need_debug_cleanup
-       && bb->index != ENTRY_BLOCK
-       && bb->index != EXIT_BLOCK)
-     maybe_move_debug_stmts_to_successors (id, (basic_block) bb->aux);
-   /* Update call edge destinations.  This cannot be done before loop
-      info is updated, because we may split basic blocks.  */
-   if (id->transform_call_graph_edges == CB_CGE_DUPLICATE
-       && bb->index != ENTRY_BLOCK
-       && bb->index != EXIT_BLOCK)
-     redirect_all_calls_new (id, (basic_block)bb->aux);
-   ((basic_block)bb->aux)->aux = NULL;
-   bb->aux = NULL;
+   FOR_ALL_BB_FN (bb, cfun_to_copy)
+      if (bb->aux){
+         if (need_debug_cleanup   && bb->index != ENTRY_BLOCK  && bb->index != EXIT_BLOCK)
+            maybe_move_debug_stmts_to_successors (id, (basic_block) bb->aux);
+         /* Update call edge destinations.  This cannot be done before loop
+         info is updated, because we may split basic blocks.  */
+         if (id->transform_call_graph_edges == CB_CGE_DUPLICATE && bb->index != ENTRY_BLOCK && bb->index != EXIT_BLOCK)
+            redirect_all_calls_new(self,id, (basic_block)bb->aux);
+         ((basic_block)bb->aux)->aux = NULL;
+         bb->aux = NULL;
       }
 
-  /* Zero out AUX fields of newly created block during EH edge
-     insertion. */
-  for (; last < last_basic_block_for_fn (cfun); last++)
-    {
+   /* Zero out AUX fields of newly created block during EH edge
+   insertion. */
+   for (; last < last_basic_block_for_fn (cfun); last++){
       if (need_debug_cleanup)
-   maybe_move_debug_stmts_to_successors (id,
-                     BASIC_BLOCK_FOR_FN (cfun, last));
+         maybe_move_debug_stmts_to_successors (id,BASIC_BLOCK_FOR_FN (cfun, last));
       BASIC_BLOCK_FOR_FN (cfun, last)->aux = NULL;
       /* Update call edge destinations.  This cannot be done before loop
-    info is updated, because we may split basic blocks.  */
+      info is updated, because we may split basic blocks.  */
       if (id->transform_call_graph_edges == CB_CGE_DUPLICATE)
-   redirect_all_calls_new (id, BASIC_BLOCK_FOR_FN (cfun, last));
-    }
-  entry_block_map->aux = NULL;
-  exit_block_map->aux = NULL;
+         redirect_all_calls_new(self,id, BASIC_BLOCK_FOR_FN (cfun, last));
+   }
+   entry_block_map->aux = NULL;
+   exit_block_map->aux = NULL;
 
-  if (id->eh_map)
-    {
+   if (id->eh_map){
       delete id->eh_map;
       id->eh_map = NULL;
-    }
-  if (id->dependence_map)
-    {
+   }
+   if (id->dependence_map){
       delete id->dependence_map;
       id->dependence_map = NULL;
-    }
-
-  return new_fndecl;
+   }
+   return new_fndecl;
 }
 
 /* Make a copy of the body of FN so that it can be inserted inline in
    another function.  */
-
-static tree  copy_body (copy_body_data *id,
+static tree  copy_body (MtcsReplace *self,copy_body_data *id,
       basic_block entry_block_map, basic_block exit_block_map,
       basic_block new_entry)
 {
@@ -2700,7 +2485,7 @@ static tree  copy_body (copy_body_data *id,
 
    /* If this body has a CFG, walk CFG and copy.  */
    gcc_assert (ENTRY_BLOCK_PTR_FOR_FN (DECL_STRUCT_FUNCTION (fndecl)));
-   body = copy_cfg_body (id, entry_block_map, exit_block_map,new_entry);
+   body = copy_cfg_body (self,id, entry_block_map, exit_block_map,new_entry);
    copy_debug_stmts (id);
    if (id->killed_new_ssa_names){
       ipa_release_ssas_in_hash (id->killed_new_ssa_names);
@@ -3389,6 +3174,38 @@ static tree getInlineFunc(gcall *call)
    return NULL_TREE;
 }
 
+/*
+*new_node：可被多个调用者共享的 MTCS 函数版本节点。
+*inline clone：每次内联独立创建，拥有自己的 inlined_to。
+*remove()：内联完成后移除当前 inline clone，不再误删共享的函数版本节点。
+*/
+static cgraph_node *createMtcsInlineClone (
+    cgraph_node *new_node,
+    cgraph_edge *cg_edge,
+    cgraph_node *dst_node)
+{
+    gcc_assert (new_node);
+    gcc_assert (cg_edge);
+    gcc_assert (dst_node);
+
+    cgraph_node *inline_node =
+        new_node->create_clone (
+            new_node->decl,       // 沿用原 FUNCTION_DECL
+            cg_edge->count,       // 当前调用的 profile count
+            false,                // 不修改原节点的 profile
+            vNULL,                // 不重定向其他调用者
+            true,                 // 通知 callgraph duplication hooks
+            dst_node,             // inline 所属的调用者
+            NULL,
+            "aet_inline");
+
+    gcc_assert (inline_node);
+    gcc_assert (inline_node->clone_of == new_node);
+    gcc_assert (inline_node->inlined_to == dst_node);
+
+    return inline_node;
+}
+
 /* If STMT is a GIMPLE_CALL, replace it with its inline expansion.  */
 //原型 expand_call_inline tree-inline.cc
 //需要改3处地方才能完成编译
@@ -3396,8 +3213,13 @@ static tree getInlineFunc(gcall *call)
 //2.需要 cg_edge->callee->force_output = 0; 否则 cg_edge->callee->verify ();失败
 //3.if(id->src_cfun->after_inlining)
 //    id->src_cfun->after_inlining = 0;
-static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id,bitmap to_purge)
+static bool expand_call_inline (MtcsReplace *self,basic_block bb, gimple *stmt, copy_body_data *id,bitmap to_purge)
 {
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsCfgContext *mtcsCfgContext = mtcs_target_get_cfg_context(mtcsTarget);
+   MtcsCgraph *mtcsCgraph=mtcs_target_get_cgraph(mtcsTarget);
+
    tree use_retvar;
    tree fn;
    hash_map<tree, tree> *dst;
@@ -3419,7 +3241,9 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
    gimple *simtenter_stmt = NULL;
    vec<tree> *simtvars_save;
    tree save_stack = NULL_TREE;
-
+   int callerCount = 0;
+   function *fn123;
+   cgraph_node *inline_node;
    /* The gimplifier uses input_location in too many places, such as
    internal_get_tmp_var ().  */
    location_t saved_location = input_location;
@@ -3432,6 +3256,9 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
    n_debug("mtcsreplace.c expand_call_inline 00 id->dst_node:%p\n",id->dst_node);
    aet_print_gimple(call_stmt);
    cg_edge = id->dst_node->get_edge (stmt);
+   //重要方法 必须从原节点复制出新的节点作为被内联的对象
+   inline_node = createMtcsInlineClone (cg_edge->callee,cg_edge,id->dst_node);
+   cg_edge->redirect_callee (inline_node);
    gcc_checking_assert (cg_edge);
    /* First, see if we can figure out what function is being called.
    If we cannot, then there is no hope of inlining the function.  */
@@ -3442,8 +3269,6 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
       goto egress;
 
    gcc_checking_assert (fn);
-   n_debug("mtcsreplace.c expand_call_inline 11\n");
-
    /* If FN is a declaration of a function in a nested scope that was
    globally declared inline, we don't set its DECL_INITIAL.
    However, we can't blindly follow DECL_ABSTRACT_ORIGIN because the
@@ -3453,7 +3278,6 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
    gimple_body.  */
    if (!DECL_INITIAL (fn) && DECL_ABSTRACT_ORIGIN (fn) && gimple_has_body_p (DECL_ABSTRACT_ORIGIN (fn)))
       fn = DECL_ABSTRACT_ORIGIN (fn);
-   n_debug("mtcsreplace.c expand_call_inline 22 inline_failed:%d\n",cg_edge->inline_failed);
    //强制改为零，否则不能内联
    cg_edge->inline_failed = 0;
    /* Don't try to inline functions that are not well-suited to inlining.  */
@@ -3505,8 +3329,6 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
       goto egress;
    }
    id->src_node = cg_edge->callee;
-   n_debug("mtcsreplace.c expand_call_inline 33 inline_failed:%d %p\n",cg_edge->inline_failed,id->src_node->thunk);
-
    /* If callee is thunk, all we need is to adjust the THIS pointer
    and redirect to function being thunked.  */
    if (id->src_node->thunk){
@@ -3532,35 +3354,29 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
       gimple_call_set_fndecl (stmt, edge->callee->decl);
       update_stmt (stmt);
       id->src_node->remove ();
-      successfully_inlined = expand_call_inline (bb, stmt, id, to_purge);
+      successfully_inlined = expand_call_inline(self,bb, stmt, id, to_purge);
       maybe_remove_unused_call_args (cfun, stmt);
       /* This used to return true even though we do fail to inline in
       some cases.  See PR98525.  */
       goto egress;
    }
 
-
-   n_debug("mtcsreplace.c expand_call_inline 44 inline_failed:%d %p %p %p %p %s %s\n",
-         cg_edge->inline_failed,id->dst_node->decl,cg_edge->callee->decl,id->dst_node,cg_edge->callee,
-         cg_edge->callee->name(),id->dst_node->name());
-
    fn = cg_edge->callee->decl;
-   cg_edge->callee->get_untransformed_body ();
+   //cg_edge->callee->get_untransformed_body ();
+   mtcs_cgraph_get_untransformed_body/*!get_untransformed_body*/(mtcsCgraph, cg_edge->callee);
    //需要 cg_edge->callee->inlined_to = id->dst_node;否则 cg_edge->callee->verify ();失败
    if(!cg_edge->callee->inlined_to){
       cg_edge->callee->inlined_to = id->dst_node;
-      n_debug("被调函数的是 inlined_to 是空的，%s force_output:%d\n",cg_edge->callee->name(),cg_edge->callee->force_output);
    }
    //需要 cg_edge->callee->force_output = 0; 否则 cg_edge->callee->verify ();失败
    if(cg_edge->callee->force_output){
       cg_edge->callee->force_output = 0;
    }
 
-   if (flag_checking && cg_edge->callee->decl != id->dst_node->decl)
+   if (flag_checking && cg_edge->callee->decl != id->dst_node->decl){
+      cgraph_node *callee_node = cg_edge->callee;
       cg_edge->callee->verify ();
-
-   fprintf(stderr,"tree-inline.c expand call_inline 55 fn:%p id->src_cfun:%p id->src_cfun->after_inlining:%d\n",
-         fn,id->src_cfun,id->src_cfun?id->src_cfun->after_inlining:0);
+   }
 
    /* We will be inlining this callee.  */
    id->eh_lp_nr = lookup_stmt_eh_lp (stmt);
@@ -3572,11 +3388,13 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
    /* Split the block before the GIMPLE_CALL.  */
    stmt_gsi = gsi_for_stmt (stmt);
    gsi_prev (&stmt_gsi);
-   e = split_block (bb, gsi_end_p (stmt_gsi) ? NULL : gsi_stmt (stmt_gsi));
+   e = mtcs_cfg_context_split_block/*!split_block*/(mtcsCfgContext,bb,
+         gsi_end_p (stmt_gsi) ? NULL : gsi_stmt (stmt_gsi));
+   //e =split_block(bb,gsi_end_p (stmt_gsi) ? NULL : gsi_stmt (stmt_gsi));
    bb = e->src;
    return_block = e->dest;
-   remove_edge (e);
-
+   mtcs_cfg_context_remove_edge/*!remove_edge*/(mtcsCfgContext,e);
+   //remove_edge(e);
    /* If the GIMPLE_CALL was in the last statement of BB, it may have
    been the source of abnormal edges.  In this case, schedule
    the removal of dead abnormal edges.  */
@@ -3610,6 +3428,7 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
       prepend_lexical_block (block, id->block);
    }
 
+
    /* Local declarations will be replaced by their equivalents in this map.  */
    st = id->decl_map;
    id->decl_map = new hash_map<tree, tree>;
@@ -3624,8 +3443,6 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
    id->reset_location = DECL_IGNORED_P (fn);
    id->call_stmt = call_stmt;
    cfun->cfg->full_profile &= id->src_cfun->cfg->full_profile;
-   fprintf(stderr,"tree-inline.c expand call_inline 66 fn:%p id->src_cfun:%p id->src_cfun->after_inlining:%d\n",
-         fn,id->src_cfun,id->src_cfun?id->src_cfun->after_inlining:0);
    if(id->src_cfun->after_inlining)
       id->src_cfun->after_inlining = 0;
    /* When inlining into an OpenMP SIMD-on-SIMT loop, arrange for new automatic
@@ -3644,9 +3461,6 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
 
    if (profile_status_for_fn (id->src_cfun) == PROFILE_ABSENT)
       profile_status_for_fn (dst_cfun) = PROFILE_ABSENT;
-
-   fprintf(stderr,"tree-inline.c expand call_inline 77 fn:%p id->src_cfun:%p id->src_cfun->after_inlining:%d\n",
-         fn,id->src_cfun,id->src_cfun?id->src_cfun->after_inlining:0);
    /* If the src function contains an IFN_VA_ARG, then so will the dst
    function after inlining.  Likewise for IFN_GOMP_USE_SIMT.  */
    prop_mask = PROP_gimple_lva | PROP_gimple_lomp_dev;
@@ -3655,9 +3469,6 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
       dst_cfun->curr_properties &= src_properties | ~prop_mask;
    dst_cfun->calls_eh_return |= id->src_cfun->calls_eh_return;
    id->dst_node->has_omp_variant_constructs |= id->src_node->has_omp_variant_constructs;
-
-   fprintf(stderr,"tree-inline.c expand call_inline 88 fn:%p id->src_cfun:%p id->src_cfun->after_inlining:%d\n",
-         fn,id->src_cfun,id->src_cfun?id->src_cfun->after_inlining:0);
 
    gcc_assert (!id->src_cfun->after_inlining);
 
@@ -3683,7 +3494,6 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
       for (struct cgraph_edge *e = id->src_node->callees; e; e = e->next_callee)
          if (gimple_maybe_alloca_call_p (e->call_stmt) && !gimple_call_alloca_for_var_p (e->call_stmt)){
             tree fn = builtin_decl_implicit (BUILT_IN_STACK_SAVE);
-            fprintf(stderr,"tree-inline.cc 创建 BUILT_IN_STACK_SAVE\n");
             gcall *call = gimple_build_call (fn, 0);
             save_stack = make_ssa_name (ptr_type_node);
             gimple_call_set_lhs (call, save_stack);
@@ -3698,10 +3508,9 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
       if (gimple_block (stmt)){
          tree *var;
 
-         prepend_lexical_block (id->block,
-         remap_blocks (DECL_INITIAL (fn), id));
+         prepend_lexical_block (id->block, remap_blocks (DECL_INITIAL (fn), id));
          gcc_checking_assert (BLOCK_SUBBLOCKS (id->block)
-         && (BLOCK_CHAIN (BLOCK_SUBBLOCKS (id->block)) == NULL_TREE));
+               && (BLOCK_CHAIN (BLOCK_SUBBLOCKS (id->block)) == NULL_TREE));
          /* Move vars for PARM_DECLs from DECL_INITIAL block to id->block,
          otherwise for DWARF DW_TAG_formal_parameter will not be children of
          DW_TAG_inlined_subroutine, but of a DW_TAG_lexical_block
@@ -3777,10 +3586,8 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
       char buf[128];
       snprintf (buf, sizeof(buf), "%4.2f",
       cg_edge->sreal_frequency ().to_double ());
-      dump_printf_loc (MSG_NOTE | MSG_PRIORITY_INTERNALS,
-      call_stmt,
-      "Inlining %C to %C with frequency %s\n",
-      id->src_node, id->dst_node, buf);
+      dump_printf_loc (MSG_NOTE | MSG_PRIORITY_INTERNALS, call_stmt,
+      "Inlining %C to %C with frequency %s\n", id->src_node, id->dst_node, buf);
       if (dump_file && (dump_flags & TDF_DETAILS)){
          id->src_node->dump (dump_file);
          id->dst_node->dump (dump_file);
@@ -3792,7 +3599,7 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
    function in any way before this point, as this CALL_EXPR may be
    a self-referential call; if we're calling ourselves, we need to
    duplicate our body before altering anything.  */
-   copy_body (id, bb, return_block, NULL);
+   copy_body(self,id, bb, return_block, NULL);
 
    reset_debug_bindings (id, stmt_gsi);
 
@@ -3944,10 +3751,10 @@ static bool expand_call_inline (basic_block bb, gimple *stmt, copy_body_data *id
    remove the cgraph node.  */
    if (gimple_block (stmt))
       (*debug_hooks->outlining_inline_function) (fn);
-
+   gcc_assert(cg_edge->callee != cg_edge->caller);
    /* Update callgraph if needed.  */
+   //移走的是从源fndecl中复制的函数体
    cg_edge->callee->remove ();
-
    id->block = NULL_TREE;
    id->retvar = NULL_TREE;
    successfully_inlined = true;
@@ -3957,13 +3764,10 @@ egress:
    return successfully_inlined;
 }
 
-
-
 /* Expand call statements reachable from STMT_P.
    We can only have CALL_EXPRs as the "toplevel" tree code or nested
    in a MODIFY_EXPR.  */
-
-static bool gimple_expand_calls_inline (basic_block bb, copy_body_data *id,bitmap to_purge)
+static bool gimple_expand_calls_inline (MtcsReplace *self,basic_block bb, copy_body_data *id,bitmap to_purge)
 {
    gimple_stmt_iterator gsi;
    bool inlined = false;
@@ -3977,7 +3781,7 @@ static bool gimple_expand_calls_inline (basic_block bb, copy_body_data *id,bitma
          if(callleeType==MTCS_FUNC_DEVICE  && mtcs_info_is_intrinsic_function_impl(callee)){
             n_debug("mtcsreplace.c gimple_expand_calls_inline 00\n");
             aet_print_gimple(stmt);
-            inlined |= expand_call_inline (bb, stmt, id, to_purge);
+            inlined |= expand_call_inline(self,bb, stmt, id, to_purge);
          }
       }
    }
@@ -3993,8 +3797,12 @@ static void prepend_lexical_block (tree current_block, tree new_block)
   BLOCK_SUPERCONTEXT (new_block) = current_block;
 }
 
-static unsigned int optimize_inline_calls_new (tree fn)
+static unsigned int optimize_inline_calls_new (MtcsReplace *self,tree fn)
 {
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsCfgContext *mtcsCfgContext = mtcs_target_get_cfg_context(mtcsTarget);
+
    copy_body_data id;
    basic_block bb;
    int last = n_basic_blocks_for_fn (cfun);
@@ -4004,7 +3812,6 @@ static unsigned int optimize_inline_calls_new (tree fn)
    memset (&id, 0, sizeof (id));
 
    id.src_node = id.dst_node = cgraph_node::get (fn);
-   n_debug("mtcsreplace.c optimize_inline_calls 00 %p\n",id.src_node);
    gcc_assert (id.dst_node->definition);
    id.dst_fn = fn;
    /* Or any functions that aren't finished yet.  */
@@ -4025,9 +3832,8 @@ static unsigned int optimize_inline_calls_new (tree fn)
    free_dominance_info (CDI_POST_DOMINATORS);
 
    /* Register specific gimple functions.  */
-   gimple_register_cfg_hooks ();
-   n_debug("mtcsreplace.c optimize_inline_calls 11 %p\n",id.src_node);
-
+   //gimple_register_cfg_hooks();
+   mtcs_cfg_context_change_gimple_state/*!gimple_register_cfg_hooks*/(mtcsCfgContext);
    /* Reach the trees by walking over the CFG, and note the
    enclosing basic-blocks in the call edges.  */
    /* We walk the blocks going forward, because inlined function bodies
@@ -4036,9 +3842,7 @@ static unsigned int optimize_inline_calls_new (tree fn)
    along the way.  */
    auto_bitmap to_purge;
    FOR_EACH_BB_FN (bb, cfun)
-      inlined_p |= gimple_expand_calls_inline (bb, &id, to_purge);
-
-   n_debug("mtcsreplace.c optimize_inline_calls 22 %p\n",id.src_node);
+      inlined_p |= gimple_expand_calls_inline(self,bb, &id, to_purge);
 
    pop_gimplify_context (NULL);
 
@@ -4077,10 +3881,8 @@ static unsigned int optimize_inline_calls_new (tree fn)
    }
 
    gcc_assert (!id.debug_stmts.exists ());
-
    /* Renumber the lexical scoping (non-code) blocks consecutively.  */
    number_blocks (fn);
-
    delete_unreachable_blocks_update_callgraph (id.dst_node, false);
    id.dst_node->calls_comdat_local = id.dst_node->check_calls_comdat_local_p ();
 
@@ -4103,11 +3905,133 @@ static unsigned int optimize_inline_calls_new (tree fn)
 nuint mtcs_replace_inline_intrinsic(MtcsReplace *self,struct cgraph_node *newNode,tree fndecl)
 {
    gcc_assert(cfun==DECL_STRUCT_FUNCTION (newNode->decl) && newNode->decl==fndecl);
-   //printf("mtcs_replace_inline_intrinsic newNode:%p current_function:%p %p\n",newNode,current_function_decl,fndecl);
-   optimize_inline_calls_new(fndecl);
+   optimize_inline_calls_new(self,fndecl);
    return 0;
 }
 
+
+/**
+ * 判断是不是主机的cleanup并且是在objectreturn.c中被人工中入的
+ */
+static nboolean isCleanupCall(tree call,tree parm,tree *unref,tree *var)
+{
+   AetMediatorUser *mediatorUser =(AetMediatorUser *)mtcs_compile_get();
+   AetMediator *mediator = mediatorUser->mediator;
+   nboolean isDevice = FALSE;
+   nboolean isInitMethod = FALSE;
+   int ret  = aet_mediator_is_artificial_cleanup(mediator,call,parm,unref,var,mediatorUser);
+   return ret;
+}
+
+static bool replaceCleanupToDevice (tree tfirst, tree unref_for_device,gimple *call)
+{
+   if (!tfirst || !unref_for_device || !call)
+      return false;
+
+   if (!VAR_P (tfirst))
+      return false;
+
+   if (TREE_CODE (unref_for_device) != FIELD_DECL)
+      return false;
+
+   if (!is_gimple_call (call))
+      return false;
+
+   gcall *gcall_stmt = as_a<gcall *> (call);
+
+   /* 获取被调用的函数指针，例如 _3。 */
+   tree fn = gimple_call_fn (gcall_stmt);
+   if (TREE_CODE (fn) != SSA_NAME)
+      return false;
+   /*
+   * 确认 _3 只有当前 cleanup 调用一个使用者。
+   * 如果有多个使用者，修改定义会影响其他调用。
+   */
+   if (!has_single_use (fn))
+      return false;
+
+   /* 获取 _3 对应的定义语句。 */
+   gimple *def = SSA_NAME_DEF_STMT (fn);
+
+   if (!def || !is_gimple_assign (def))
+      return false;
+
+   /* 确认赋值左侧就是 _3。 */
+   if (gimple_assign_lhs (def) != fn)
+      return false;
+
+   /*
+   * 原始 GIMPLE：
+   * _3 = MEM[(struct _debug_AObject *)&var2].unref;
+   */
+   tree rhs = gimple_assign_rhs1 (def);
+   if (TREE_CODE (rhs) != COMPONENT_REF)
+      return false;
+
+   /*
+   * 获取具体类的 record_type。
+   */
+   tree record = TREE_TYPE (tfirst);
+   if (TREE_CODE (record) != RECORD_TYPE)
+      return false;
+
+   /*
+   * 确认 unref_for_device 确实属于这个具体类。
+   */
+   tree field_context = DECL_CONTEXT (unref_for_device);
+   if (field_context != record  && TYPE_MAIN_VARIANT (field_context) != TYPE_MAIN_VARIANT (record))
+      return false;
+
+   /*
+   * 构造：
+   * var2.unref_for_device
+   */
+   location_t loc = gimple_location (def);
+   tree new_rhs = build3_loc (loc,COMPONENT_REF,TREE_TYPE (unref_for_device),
+                                 tfirst, unref_for_device,NULL_TREE);
+   /*
+   * 替换原来的 RHS：
+   * _3 = var2.unref_for_device;
+   */
+   gimple_assign_set_rhs1 (def, new_rhs);
+   update_stmt (def);
+   return true;
+}
+
+
+//主机的cleanup=unref替换为设备的 unref_for_device cleanup函数
+/**
+ * 在 __device__ __host__ 函数中赋值变量只能加入主机的unref 清除函数
+ * 所以在这里把主机的cleanup替换为设备的
+ */
+nboolean mtcs_replace_cleanup(MtcsReplace *self,gcall *call)
+{
+   unsigned nargs = gimple_call_num_args (call);
+   if(nargs!=1)
+      return FALSE;
+   tree fn = gimple_call_fn (call);
+   if(!fn)
+      return FALSE;
+   tree arg = gimple_call_arg (call, 0);
+   if (TREE_CODE (fn) == SSA_NAME){
+      gimple *def = SSA_NAME_DEF_STMT (fn);
+      if (is_gimple_assign (def)){
+         tree rhs = gimple_assign_rhs1 (def);
+         if (TREE_CODE (rhs) == COMPONENT_REF){
+            /* 这里可以进一步检查是否访问了 unref 字段。*/
+            tree op1 = TREE_OPERAND(rhs,1);
+            //是不是unref
+            tree unref=NULL_TREE;
+            tree var = NULL_TREE;
+            int ret = isCleanupCall(rhs,arg,&unref,&var);
+            if(ret){
+               replaceCleanupToDevice(var,unref,call);
+            }
+         }
+      }
+   }
+   return FALSE;
+}
 
 MtcsReplace *mtcs_replace_new(MtcsMode *mtcsMode)
 {

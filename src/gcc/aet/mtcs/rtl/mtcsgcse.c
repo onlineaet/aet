@@ -236,7 +236,7 @@ bool mtcs_gcse_can_copy_p (MtcsGcse *self,machine_mode mode)
       compute_can_copy(self);
       self->x_can_copy_init_p = true;
    }
-   n_debug("mtcsgcse.c mtcs_gcse_can_copy_p --mode:%d MAX_NUM_MACHINE_MODES:%d\n",mode,MAX_NUM_MACHINE_MODES);
+   //n_debug("mtcsgcse.c mtcs_gcse_can_copy_p --mode:%d MAX_NUM_MACHINE_MODES:%d\n",mode,MAX_NUM_MACHINE_MODES);
    return self->x_can_copy[mode] != 0;
 }
 
@@ -343,10 +343,10 @@ static void compute_local_properties (MtcsGcse *self,sbitmap *transp, sbitmap *c
          We start by assuming all are transparent [none are killed], and
          then reset the bits for those that are.  */
          if (transp){
-            compute_transp (expr->expr, indx, transp,
-            self->blocks_with_calls,
-            self->modify_mem_list_set,
-            self->canon_modify_mem_list);
+            mtcs_gcse_compute_transp/*!compute_transp*/(self,expr->expr, indx, transp,
+                  self->blocks_with_calls,
+                  self->modify_mem_list_set,
+                  self->canon_modify_mem_list);
             if (self->doing_hardreg_pre_p){
                /* We also need to check whether the destination hardreg is
                set or call-clobbered in each BB.  We'll check for hardreg
@@ -636,7 +636,6 @@ struct mem_conflict_info
 /* DEST is the output of an instruction.  If it is a memory reference and
    possibly conflicts with the load found in DATA, then communicate this
    information back through DATA.  */
-
 static void mems_conflict_for_gcse_p (rtx dest, const_rtx setter ATTRIBUTE_UNUSED,void *userData)
 {
    struct mem_conflict_info *mci = (struct mem_conflict_info *) userData;
@@ -664,10 +663,8 @@ static void mems_conflict_for_gcse_p (rtx dest, const_rtx setter ATTRIBUTE_UNUSE
       return;
    }
    //fprintf(stderr,"mtcsgcse.c mems_conflict_for_gcse_p 00\n");
-   if (true_dependence (dest, GET_MODE (dest), mci->mem))
+   if (mtcs_alias_true_dependence/*!true_dependence*/(mtcsAlias,dest, GET_MODE (dest), mci->mem))
       mci->conflict = true;
-   //if (mtcs_alias_true_dependence/*!true_dependence*/(mtcsAlias,dest, GET_MODE (dest), mci->mem))
-     // mci->conflict = true;
 }
 
 /* Return true if the expression in X (a memory reference) is killed
@@ -2255,6 +2252,7 @@ static bool one_pre_gcse_pass (MtcsGcse *self)
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsAlias *mtcsAlias=mtcs_target_get_alias(mtcsTarget);
+   MtcsCfganal *mtcsCfganal=mtcs_target_get_cfganal(mtcsTarget);
    MtcsOptions *mtcsOptions=mtcs_target_get_options(mtcsTarget);
    MtcsOptionsItem *mtcsOptionsItem=mtcsOptions->global_options;
 
@@ -2278,7 +2276,7 @@ static bool one_pre_gcse_pass (MtcsGcse *self)
    n_debug("mtcsgcse.c one_pre_gcse_pass 22\n");
 
    alloc_hash_table(self,&self->expr_hash_table);
-   add_noreturn_fake_exit_edges ();
+   mtcs_cfganal_add_noreturn_fake_exit_edges/*!add_noreturn_fake_exit_edges*/(mtcsCfganal);
    if (do_load_motion(self))
       compute_ld_motion_mems(self);
    n_debug("mtcsgcse.c one_pre_gcse_pass 33\n");
@@ -2305,7 +2303,7 @@ static bool one_pre_gcse_pass (MtcsGcse *self)
 
    if (do_load_motion(self))
       free_ld_motion_mems(self);
-   remove_fake_exit_edges ();
+   mtcs_cfganal_remove_fake_exit_edges/*!remove_fake_exit_edges*/(mtcsCfganal);
    free_hash_table (&self->expr_hash_table);
 
    free_gcse_mem(self);
@@ -3700,6 +3698,121 @@ void mtcs_gcse_record_last_mem_set_info_common (MtcsGcse *self,rtx_insn *insn,
       userData.canon_mem_list = canon_modify_mem_list;
       userData.mtcsGcse=self;
       mtcs_rtlanal_note_stores/*!note_stores*/(mtcsRtlanal,insn, canon_list_insert_cb, (void*) &userData);
+   }
+}
+
+/* For each block, compute whether X is transparent.  X is either an
+   expression or an assignment [though we don't care which, for this context
+   an assignment is treated as an expression].  For each block where an
+   element of X is modified, reset the INDX bit in BMAP.
+
+   BLOCKS_WITH_CALLS indicates which blocks contain CALL_INSNs which kill
+   memory.
+
+   MODIFY_MEM_LIST_SET indicates which blocks have memory stores which might
+   kill a particular memory location.
+
+   CANON_MODIFY_MEM_LIST is the canonicalized list of memory locations modified
+   for each block.  */
+//原型 compute_transp gcse-common.h gcse-common.cc
+void mtcs_gcse_compute_transp (MtcsGcse *self,const_rtx x, int indx, sbitmap *bmap,
+      bitmap blocks_with_calls,  bitmap modify_mem_list_set, vec<modify_pair> *canon_modify_mem_list)
+{
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsAlias *mtcsAlias=mtcs_target_get_alias(mtcsTarget);
+
+   int i, j;
+   enum rtx_code code;
+   const char *fmt;
+
+   /* repeat is used to turn tail-recursion into iteration since GCC
+   can't do it when there's no return value.  */
+   repeat:
+
+   if (x == 0)
+      return;
+
+   code = GET_CODE (x);
+   switch (code){
+      case REG:
+      {
+         df_ref def;
+         for (def = DF_REG_DEF_CHAIN (REGNO (x)); def; def = DF_REF_NEXT_REG (def))
+            bitmap_clear_bit (bmap[DF_REF_BB (def)->index], indx);
+      }
+
+         return;
+
+      case MEM:
+         if (! MEM_READONLY_P (x)){
+            bitmap_iterator bi;
+            unsigned bb_index;
+            rtx x_addr;
+
+            x_addr = mtcs_alias_get_addr/*!get_addr*/(mtcsAlias,XEXP (x, 0));
+            x_addr = mtcs_alias_canon_rtx/*!canon_rtx*/(mtcsAlias,x_addr);
+
+            /* First handle all the blocks with calls.  We don't need to
+            do any list walking for them.  */
+            EXECUTE_IF_SET_IN_BITMAP (blocks_with_calls, 0, bb_index, bi){
+               bitmap_clear_bit (bmap[bb_index], indx);
+            }
+
+            /* Now iterate over the blocks which have memory modifications
+            but which do not have any calls.  */
+            EXECUTE_IF_AND_COMPL_IN_BITMAP (self->modify_mem_list_set,blocks_with_calls,0, bb_index, bi){
+               vec<modify_pair> list = self->canon_modify_mem_list[bb_index];
+               modify_pair *pair;
+               unsigned ix;
+
+               FOR_EACH_VEC_ELT_REVERSE (list, ix, pair){
+                  rtx dest = pair->dest;
+                  rtx dest_addr = pair->dest_addr;
+
+                  if (mtcs_alias_canon_true_dependence/*!canon_true_dependence*/(mtcsAlias,
+                           dest, GET_MODE (dest),dest_addr, x, x_addr)){
+                     bitmap_clear_bit (bmap[bb_index], indx);
+                     break;
+                  }
+               }
+            }
+         }
+
+         x = XEXP (x, 0);
+         goto repeat;
+
+      case PC:
+      case CONST:
+      CASE_CONST_ANY:
+      case SYMBOL_REF:
+      case LABEL_REF:
+      case ADDR_VEC:
+      case ADDR_DIFF_VEC:
+         return;
+
+      default:
+         break;
+   }
+
+   for (i = GET_RTX_LENGTH (code) - 1, fmt = GET_RTX_FORMAT (code); i >= 0; i--){
+      if (fmt[i] == 'e'){
+         /* If we are about to do the last recursive call
+         needed at this level, change it into iteration.
+         This function is called enough to be worth it.  */
+         if (i == 0){
+            x = XEXP (x, i);
+            goto repeat;
+         }
+
+         mtcs_gcse_compute_transp/*!compute_transp*/(self,
+               XEXP (x, i), indx, bmap, blocks_with_calls,
+               self->modify_mem_list_set, self->canon_modify_mem_list);
+      }else if (fmt[i] == 'E')
+         for (j = 0; j < XVECLEN (x, i); j++)
+            mtcs_gcse_compute_transp/*!compute_transp*/(self,
+                  XVECEXP (x, i, j), indx, bmap, blocks_with_calls,
+                  self->modify_mem_list_set, self->canon_modify_mem_list);
    }
 }
 

@@ -164,8 +164,7 @@ static bool deletable_insn_p_1 (MtcsDce *self,rtx body)
          return false;
 
       default:
-         n_debug("mtcsdce.c deletable_insn_p_1 00 body:%p %d\n",body,volatile_refs_p (body));
-
+         //n_debug("mtcsdce.c deletable_insn_p_1 00 body:%p %d\n",body,volatile_refs_p (body));
          return !volatile_refs_p (body);
    }
 }
@@ -785,12 +784,12 @@ static void prescan_insns_for_dce (MtcsDce *self,bool fast)
                continue;
 
             if (deletable_insn_p(self,insn, fast, arg_stores)){
-               n_debug("mtcsdce.c prescan_insns_for_dce 00 fast:%d insn:%p\n",fast,insn);
-               mtcs_print_rtl_single(stderr,insn);
+              // n_debug("mtcsdce.c prescan_insns_for_dce 00 fast:%d insn:%p\n",fast,insn);
+              // mtcs_print_rtl_single(stderr,insn);
                mark_nonreg_stores(self,insn, fast);
             }else{
-               n_debug("mtcsdce.c prescan_insns_for_dce 11 mark_insn fast:%d insn:%p \n",fast,insn);
-               mtcs_print_rtl_single(stderr,insn);
+              // n_debug("mtcsdce.c prescan_insns_for_dce 11 mark_insn fast:%d insn:%p \n",fast,insn);
+               //mtcs_print_rtl_single(stderr,insn);
                mark_insn(self,insn, fast);
             }
          }

@@ -143,7 +143,8 @@ static nboolean isUnpointerClass(tree var)
 }
 
 
-static void createInitCodes(NewHeap *self,tree var,ClassName *className,NString *codes,nboolean modify)
+static void createInitCodes(NewHeap *self,location_t loc,tree var,
+      ClassName *className,NString *codes,nboolean modify)
 {
 	char *varName=IDENTIFIER_POINTER(DECL_NAME(var));
 	ClassInit *classInit=((NewStrategy *)self)->classInit;
@@ -162,12 +163,17 @@ static void createInitCodes(NewHeap *self,tree var,ClassName *className,NString 
 	tree mtcsPlatType= c_aet_get_mtcs_plat_type(var);
 	char *tempVarName=class_util_create_new_object_temp_var_name(className->sysName,CREATE_OBJECT_METHOD_HEAP);
 	new_strategy_new_object((NewStrategy *)self,tempVarName,genericDefine,
-	      className,ctorStr,codes,TRUE,mtcsPlatType,TRUE);
+	      className,ctorStr,codes,TRUE,mtcsPlatType,TRUE,loc);
    free(tempVarName);
 }
 
 static void setInitGlobalVar(NewHeap *self,tree var,ClassName *className)
 {
+   location_t ctorLoc= c_aet_get_ctor_location(var);
+   if(ctorLoc==0){
+      error_at(input_location,"newheap.c中的setInitGlobalVar 不应该出现的错误，构造函数的位置是零，报告此错误。");
+      return ;
+   }
    char *varName=IDENTIFIER_POINTER(DECL_NAME(var));
    struct timeval tv;
    gettimeofday (&tv, NULL);
@@ -179,15 +185,11 @@ static void setInitGlobalVar(NewHeap *self,tree var,ClassName *className)
    if(!current_function_decl){
       n_string_append_printf(codes,"static __attribute__((constructor)) void %s_ctor()\n",ctorName);
       n_string_append(codes,"{\n");
-      createInitCodes(self,var,className,codes,FALSE);
+      createInitCodes(self,ctorLoc,var,className,codes,FALSE);
       n_string_append(codes,"}\n");
       //不能加因为_cpp_pop_buffer 会把最后一个}省略了 n_string_append(codes,"}\n");//结否constructor函数
    }
-   location_t ctorLoc= c_aet_get_ctor_location(var);
-   if(ctorLoc==0){
-      error_at(input_location,"newheap.c中的setInitGlobalVar 不应该出现的错误，构造函数的位置是零，报告此错误。");
-      return ;
-   }
+
    aet_utils_add_token_with_location(parse_in,codes->str,codes->len,ctorLoc);
    n_debug("setInitGlobalVar 源代码:\n%s\n",codes->str);
    n_string_free(codes,FALSE);
@@ -201,7 +203,7 @@ static void setInitLocalVar(NewHeap *self,location_t loc,tree var,ClassName *cla
 {
    char *varName=IDENTIFIER_POINTER(DECL_NAME(var));
    NString *codes=n_string_sized_new(512);
-   createInitCodes(self,var,className,codes,modify);
+   createInitCodes(self,loc,var,className,codes,modify);
    if(modify){
       char *remain= getRemainToken(self);
       if(remain!=NULL){
@@ -213,12 +215,6 @@ static void setInitLocalVar(NewHeap *self,location_t loc,tree var,ClassName *cla
    if(ctorLoc==0){
       error_at(input_location,"setInitLocalVar 不应该出现的错误，构造函数的位置是零，报告此错误。");
       return ;
-   }
-   tree currentFunction = current_function_decl;
-   if(currentFunction){
-    // nboolean isMtcs = func_mgr_is_mtcs_func(func_mgr_get(),currentFunction);
-     //printf("setInitLocalVar 当前function---- %d\n",isMtcs);
-      ;
    }
    aet_utils_add_token_with_location(parse_in,codes->str,codes->len,loc);
    n_debug("new_heap setInitLocalVar 源代码:varName:%s file:%s\n%s\n",varName,in_fnames[0],codes->str);
@@ -265,11 +261,7 @@ static nboolean newHeapObject(NewHeap *self,location_t loc,tree var,nboolean mod
 		error_at(input_location,"newHeapObject 不应该出现的错误，报告。");
 		return FALSE;
 	}
-	char *varSysClassName=class_util_get_class_name/*!class_util_get_class_name_by_pointer*/(TREE_TYPE(var));
 	char *ctorSysClassName=IDENTIFIER_POINTER(ctorSysClassNameTree);
-	if(strcmp(varSysClassName,ctorSysClassName)){
-		n_warning("变量的类型与new$的类型不一样。%s %s",varSysClassName,ctorSysClassName);
-	}
 	ClassName *className=class_mgr_clone_class_name(class_mgr_get(),ctorSysClassName);
 	new_strategy_add_new((NewStrategy*)self,className,declName);
 	c_aet_set_create_method(var,CREATE_OBJECT_METHOD_HEAP);
@@ -290,25 +282,25 @@ static nboolean newHeapObject(NewHeap *self,location_t loc,tree var,nboolean mod
  */
 static tree createNamelessVar(char *sysName,char *varName)
 {
-    tree id=aet_utils_create_ident(sysName);
-    tree decl=lookup_name(id);
-    if(!aet_utils_valid_tree(decl)){
-        n_error("错误，创建实参无名对象%s，找不到类声明。",sysName);
-        return NULL_TREE;
-    }
-    tree pointerType=build_pointer_type(TREE_TYPE(decl));
-    tree varNameId=aet_utils_create_ident(varName);
-    location_t  loc = input_location;
-    decl = build_decl (loc, VAR_DECL, varNameId, pointerType);
-    TREE_READONLY (decl) = 0;
-    DECL_ARTIFICIAL (decl) = 0;
-    DECL_INITIAL (decl) = NULL_TREE;
-    TREE_USED (decl) = 1;
-    DECL_CONTEXT(decl)=current_function_decl;
-    DECL_EXTERNAL(decl)=0;
-    TREE_STATIC(decl)=0;
-    TREE_PUBLIC(decl)=0;
-    return decl;
+   tree id=aet_utils_create_ident(sysName);
+   tree decl=lookup_name(id);
+   if(!aet_utils_valid_tree(decl)){
+      n_error("错误，创建实参无名对象%s，找不到类声明。",sysName);
+      return NULL_TREE;
+   }
+   tree pointerType=build_pointer_type(TREE_TYPE(decl));
+   tree varNameId=aet_utils_create_ident(varName);
+   location_t  loc = input_location;
+   decl = build_decl (loc, VAR_DECL, varNameId, pointerType);
+   TREE_READONLY (decl) = 0;
+   DECL_ARTIFICIAL (decl) = 0;
+   DECL_INITIAL (decl) = NULL_TREE;
+   TREE_USED (decl) = 1;
+   DECL_CONTEXT(decl)=current_function_decl;
+   DECL_EXTERNAL(decl)=0;
+   TREE_STATIC(decl)=0;
+   TREE_PUBLIC(decl)=0;
+   return decl;
 }
 
 /**
@@ -325,7 +317,6 @@ static tree createNamelessVar(char *sysName,char *varName)
  *   Abc *tempAbc __attribute__((cleanup(a_object_cleanup_local_object_from_static_or_stack)));
  *   setData(({tempAbc=debug_AObject.newObject(sizeof(debug_AObject));....});转化成
  * }
- *
  */
 void new_heap_create_object_no_decl(NewHeap *self,ClassName *className,GenericModel *genericDefine,
       char *ctorStr,nboolean isParserParmsState,location_t loc,tree mtcsPlatType)
@@ -340,17 +331,20 @@ void new_heap_create_object_no_decl(NewHeap *self,ClassName *className,GenericMo
       tree type=TREE_TYPE(decl);
       c_bind(loc,decl,FALSE);
       finish_decl (decl, loc, NULL_TREE,type, NULL_TREE);
-      tree cleanupExpr = class_util_build_unref_call(loc,decl);
+      tree cleanupExpr;
+      if(!(((NewStrategy *)self)->parser->isAet && mtcs_info_get_func_type(current_function_decl)!=MTCS_FUNC_NOT))
+         cleanupExpr = class_util_build_unref_call(loc,decl);
+      else
+         cleanupExpr = class_util_build_unref_call_for_device(loc, decl);
       push_cleanup(decl, cleanupExpr, false);
       TREE_USED(decl) = 1;   // 避免 “unused” 警告
-
    }
    NString *codes=n_string_new("");
    //(aet_utils_valid_tree(current_function_decl) && isParserParmsState)=TRUE不需要第一行变量声明
    //像这样 Second<float > *_notv5_6Second1;
    new_strategy_new_object((NewStrategy *)self,tempVarName,genericDefine,
          className,ctorStr,codes,FALSE,mtcsPlatType,
-         !(aet_utils_valid_tree(current_function_decl) && isParserParmsState));
+         !(aet_utils_valid_tree(current_function_decl) && isParserParmsState),loc);
    char *remain= getRemainToken(self);
    if(remain!=NULL){
       n_string_append_printf(codes,"%s\n",remain);
@@ -384,7 +378,7 @@ char *new_heap_create_object_for_static(NewHeap *self,tree var)
    char *declName=IDENTIFIER_POINTER(DECL_NAME(var));
    nboolean re=isUnpointerClass(var);
    n_debug("new_heap_create_object_for_static 00 var is name:%s isUnpointerClass:%d",declName,re);
-   aet_print_token(c_parser_peek_token (parser));
+   location_t loc = c_parser_peek_token (parser)->location;
    if(re)
       return NULL;
    tree ctorSysClassNameTree=c_aet_get_ctor_sys_class_name(var);
@@ -392,11 +386,7 @@ char *new_heap_create_object_for_static(NewHeap *self,tree var)
       error_at(input_location,"newHeapObject 不应该出现的错误，报告。");
       return FALSE;
    }
-   char *varSysClassName=class_util_get_class_name/*!class_util_get_class_name_by_pointer*/(TREE_TYPE(var));
    char *ctorSysClassName=IDENTIFIER_POINTER(ctorSysClassNameTree);
-   if(strcmp(varSysClassName,ctorSysClassName)){
-      n_warning("变量的类型与new$的类型不一样。%s %s",varSysClassName,ctorSysClassName);
-   }
    ClassName *className=class_mgr_clone_class_name(class_mgr_get(),ctorSysClassName);
    //new_strategy_add_new((NewStrategy*)self,className,declName);//不能加，否则会乱，因为实现只能在一个文件。但其它文件可以引用所在的.h
    n_debug("new_heap_create_object_for_static 11 全局变量 var is name:%s className:%s ",declName,className->sysName);
@@ -422,7 +412,7 @@ char *new_heap_create_object_for_static(NewHeap *self,tree var)
    tree mtcsPlatType= c_aet_get_mtcs_plat_type(var);
    char *tempVarName=n_strdup_printf("_temp_%s_%d",className->sysName,CREATE_OBJECT_METHOD_HEAP);
    new_strategy_new_object((NewStrategy *)self,tempVarName,genericDefine,
-         className,ctorStr,codes,TRUE,mtcsPlatType,TRUE);
+         className,ctorStr,codes,TRUE,mtcsPlatType,TRUE,loc);
    n_string_append(codes,"}\n");
    free(tempVarName);
    //不能加因为_cpp_pop_buffer 会把最后一个}省略了 n_string_append(codes,"}\n");//结否constructor函数
@@ -434,13 +424,10 @@ nboolean new_heap_modify_object(NewHeap *self,location_t loc,tree var)
 	return newHeapObject(self,loc,var,TRUE);
 }
 
-
 NewHeap *new_heap_new()
 {
 	NewHeap *self = n_slice_alloc0 (sizeof(NewHeap));
 	newHeapInit(self);
 	return self;
 }
-
-
 

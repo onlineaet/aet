@@ -62,23 +62,28 @@ ClassFunc    *func_mgr_change_class_func_decl(FuncMgr *self,struct c_declarator 
                            ClassName *className,tree structTree,int *errInfo);
 ClassFunc    *func_mgr_start_func_define(FuncMgr *self,struct c_declspecs *specs,
 		                struct c_declarator *declarator,ClassName *className,int *errInfo);
-nboolean      func_mgr_end_func_define(FuncMgr *self,tree decl,ClassName *className);
+nboolean      func_mgr_ready_func_define(FuncMgr *self,tree decl,ClassName *className);
 nboolean      func_mgr_func_exits(FuncMgr *self,ClassName *className,char *origName);
 char         *func_mgr_get_mangle_func_name(FuncMgr *self,ClassName *className,char *origName);
 NPtrArray    *func_mgr_get_constructors(FuncMgr *self,ClassName *className);
+//是否有设备构造函数
+nboolean      func_mgr_have_device_constructor(FuncMgr *self,ClassName *className);
+//是否有主机构造函数
+nboolean      func_mgr_have_host_constructor(FuncMgr *self,ClassName *className);
 int           func_mgr_get_orig_func_and_class_name(FuncMgr *self,char *mangleName,char *className,char *funcName);
-
-nboolean      func_mgr_set_static_func_premission(FuncMgr *self,ClassName *className,
-                              tree funDecl,ClassPermissionType permission,nboolean isFinal);
 nboolean      func_mgr_change_static_func_decl(FuncMgr *self,struct c_declarator *declarator,
                               ClassName *className,tree structTree,tree allPrefixAttrs);
-nboolean      func_mgr_set_static_func_decl(FuncMgr *self,tree decl,ClassName *className,nboolean define);
+nboolean      func_mgr_set_static_func_decl(FuncMgr *self,tree decl,
+                     ClassName *className,ClassPermissionType permission,nboolean isFinal,nboolean define);
 char         *func_mgr_create_static_var_name(FuncMgr *self,ClassName *className,tree varName,tree type);
 nboolean      func_mgr_static_func_exits(FuncMgr *self,ClassName *className,char *origName);
 NPtrArray    *func_mgr_get_static_funcs(FuncMgr *self,ClassName *className);
 NPtrArray    *func_mgr_get_static_funcs_by_sys_name(FuncMgr *self,char *sysName);
 nboolean      func_mgr_static_func_exits_by_recursion(FuncMgr *self,ClassName *srcName,tree component);
 ClassFunc    *func_mgr_get_static_method(FuncMgr *self,char *sysName,char *mangle);
+ClassFunc    *func_mgr_get_static_init_method(FuncMgr *self,char *sysName,char *origName);
+ClassFunc    *func_mgr_get_static_init_method_new(FuncMgr *self,char *sysName,char *origName);
+
 char         *func_mgr_get_static_class_name_by_mangle(FuncMgr *self,char *mangle);
 ClassFunc    *func_mgr_get_static_entity_by_mangle(FuncMgr *self,char *mangle);
 ClassFunc    *func_mgr_get_static_func(FuncMgr *self,tree fndecl);
@@ -92,9 +97,9 @@ int           func_mgr_get_max_serial_number(FuncMgr *self,ClassName *className)
 nboolean      func_mgr_is_mtcs_func(FuncMgr *self,tree fndecl);
 nboolean      func_mgr_have_static_mtcs_func(FuncMgr *self,ClassName *className);
 nboolean      func_mgr_have_mtcs_func(FuncMgr *self,ClassName *className);
-//有没有类核函数和静态核函数
+//有没有类核函数
 nboolean      func_mgr_have_kernel_func(FuncMgr *self,ClassName *className);
-//有没有类设备函数和静态设备函数
+//有没有类设备函数
 nboolean      func_mgr_have_device_func(FuncMgr *self,ClassName *className);
 //重要的两个方法，与class声明有关，实现无关。
 int           func_mgr_get_func_index(FuncMgr *self,AetFuncType type,ClassFunc *need);
@@ -128,6 +133,11 @@ nboolean   func_mgr_add_self_to_declarator(FuncMgr *self,ClassName *className,
 ClassFunc *func_mgr_get_current_fwgb(FuncMgr *self);
 ClassFunc *func_mgr_get_ref(FuncMgr *self);
 ClassFunc *func_mgr_get_unref(FuncMgr *self);
+//获取析构函数
+ClassFunc *func_mgr_get_finalize(FuncMgr *self,ClassName *className);
+ClassFunc *func_mgr_get_device_unref(FuncMgr *self,ClassName *className);
+nboolean   func_mgr_is_host_unref(FuncMgr *self,tree fieldDecl);
+nboolean   func_mgr_is_device_unref(FuncMgr *self,tree fieldDecl);
 
 
 #endif

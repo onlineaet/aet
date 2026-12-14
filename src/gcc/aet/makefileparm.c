@@ -72,6 +72,9 @@ static void makefileParmInit(MakefileParm *self)
    self->bufferFiles=n_ptr_array_new();
    self->objectFile=NULL;
    self->gccRootPath=NULL;
+   self->insertIfaceAClassImpl = FALSE;//实现iface的Iface.class
+   self->genericBlockFile = NULL;
+   self->functableFile = NULL;
 }
 
 static char *getRootObjectPathOrObjectFile(char *src,char *dest,nboolean needRootPath)
@@ -205,6 +208,27 @@ static cpp_buffer* getCompileFileBuffer(cpp_buffer *buffer)
    return getCompileFileBuffer(prev);
 }
 
+static void setFile(MakefileParm *self,char *argv)
+{
+   char *file=strstr(argv,"nclcompilefile")+strlen("nclcompilefile");
+   if(file && strlen(file)>0){
+      char type = file[0];//协议来自aetcollect.c中的 compileGeneric，compileSupercall
+      file = file+1;
+      if(type=='0'){ //表泛型块函数
+         char *f= strstr(file,",");
+         if(f){
+            int len = strlen(file)-strlen(f);
+            self->genericBlockFile = xstrndup(file,len);
+            self->functableFile = n_strdup(f+1);
+         }else{
+            self->genericBlockFile = n_strdup(file);
+         }
+      }else if(type=='1'){
+         self->functableFile = n_strdup(file);
+      }
+   }
+}
+
 /**
  * 如果有参数-Dnclcompile,说明是第二次编译
  */
@@ -224,11 +248,7 @@ static void initSecondCompileParm(MakefileParm *self)
       if(item.orig_option_with_args_text){
          char *argv=item.orig_option_with_args_text;
          if(strlen(argv)>strlen(MAKEFILE_PREFIX) && argv[0]=='-' && argv[1]=='D' && strstr(argv,MAKEFILE_PREFIX)){
-            if(strstr(argv,"nclcompilefile")){ //aetcollect.c中加入的块函数文件。
-               char *file=strstr(argv,"nclcompilefile")+strlen("nclcompilefile");
-               n_debug("makefileparm.c 加入要编译的泛型文件 %s\n",file);
-               self->compileFileName=n_strdup(file);
-            }
+            setFile(self,argv);
             self->isSecondCompile=TRUE;
             makefile_parm_insert_block_func_codes(self);
             break;
@@ -273,12 +293,12 @@ char *makefile_parm_get_aetprog(MakefileParm *self)
  */
 void    makefile_parm_insert_block_func_codes(MakefileParm *self)
 {
-   if(self->isSecondCompile && self->compileFileName && !self->insertBlockFunc)  {
+   if(self->isSecondCompile && self->genericBlockFile && !self->insertBlockFunc)  {
       c_parser *parser=aet_parser_get()->parser;
       char tag[256];
       sprintf(tag,"%s %d \n",RID_AET_GOTO_STR,GOTO_READY_COMPILE_GENERIC_BLOCK_FUNC);
       n_debug("makefile_parm_insert_block_func_codes 00 tag:%s pid:%d in_fnames:%s compileFileName:%s\n",
-            tag,getpid(),in_fnames[0],self->compileFileName);
+            tag,getpid(),in_fnames[0],self->genericBlockFile);
       cpp_buffer* buffer=getCompileFileBuffer(parse_in->buffer);
       if(buffer!=NULL){
          nboolean ok=(endswith(in_fnames[0],".c") || endswith(in_fnames[0],".cpp"));
@@ -293,6 +313,33 @@ void    makefile_parm_insert_block_func_codes(MakefileParm *self)
       }
       self->insertBlockFunc = TRUE;
    }
+}
+
+void    makefile_parm_insert_iface_aclass_impl(MakefileParm *self)
+{
+   if(!self->insertIfaceAClassImpl){
+      c_parser *parser=aet_parser_get()->parser;
+      char tag[256];
+      sprintf(tag,"%s %d \n",RID_AET_GOTO_STR,GOTO_IFACE_IMPL);
+      n_debug("makefile_parm_insert_iface_aclass_impl 00 tag:%s pid:%d in_fnames:%s compileFileName:%s\n",
+            tag,getpid(),in_fnames[0],self->genericBlockFile);
+      cpp_buffer* buffer=getCompileFileBuffer(parse_in->buffer);
+      if(buffer!=NULL){
+         nboolean ok=(endswith(in_fnames[0],".c") || endswith(in_fnames[0],".cpp"));
+         n_debug("makefile_parm_insert_iface_aclass_impl 11 in_fnames:%s ok:%d tag:%s len:%d\n",
+                     in_fnames[0],ok,tag,strlen(tag));
+         if(ok){
+            strncat(buffer->buf,tag,strlen(tag));
+            buffer->rlimit=buffer->rlimit+strlen(tag);
+         }else{
+            n_error("当前编译的内容来自缓存，不是来自文件%s。",in_fnames[0]);
+         }
+      }else{
+         n_error("当前编译的内容来自缓存，不是来自文件%s。",in_fnames[0]);
+      }
+      self->insertIfaceAClassImpl = TRUE;
+   }
+
 }
 
 static void printOptions(struct cl_decoded_option *item,int i)
@@ -475,6 +522,14 @@ const char *makefile_parm_get_aet_include_path(MakefileParm *self)
    }
    n_file_unref(file);
    return aetinclude;
+}
+
+/**
+ * 返回块函数所在文件名
+ */
+char  *makefile_parm_get_block_file(MakefileParm *self)
+{
+   return self->genericBlockFile;
 }
 
 /**

@@ -399,7 +399,7 @@ bool   mtcs_function_abi::clobbers_reg_p (machine_mode mode, unsigned int regno)
 
 const mtcs_predefined_function_abi *mtcs_func_abi_get_default(MtcsFuncAbi *self)
 {
-   n_debug("mtcsfuncabi.c mtcs_func_abi_get_default:x_function_abis[0]:%p\n",&self->x_function_abis[0]);
+   //n_debug("mtcsfuncabi.c mtcs_func_abi_get_default:x_function_abis[0]:%p\n",&self->x_function_abis[0]);
     return &self->x_function_abis[0];
 }
 

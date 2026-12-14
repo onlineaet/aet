@@ -158,6 +158,14 @@
 #include "../mtcsinfo.h"
 #include "mtcsprintrtl.h"
 
+struct _PortBodyData
+{
+   struct copy_body_data id;
+   NHashTable *ssaHash;//保存ssa的信息
+   hash_map<tree, tree> *d2hMap;
+   MtcsPort *self;
+};
+
 #define MTCS_CLONES "mtcsclones"
 
 static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data);
@@ -174,7 +182,59 @@ static void replaceGimple(MtcsPort *self,basic_block bb,gimple *stmt,copy_body_d
 static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id);
 
 static void remove_unreachble_bb(MtcsPort *self);
+static tree mtcs_copy_decl_no_change (tree decl, copy_body_data *id);
 
+static PortBodyData *createCopyBodyData(MtcsPort *self)
+{
+   PortBodyData *data = n_slice_new0(PortBodyData);
+   data->ssaHash = n_hash_table_new_full(n_direct_hash,n_direct_equal,NULL,NULL);
+   data->self   = self;
+   data->d2hMap =  hash_map<tree, tree>::create_ggc ();
+
+   copy_body_data *id = (copy_body_data*)data ;
+   id->decl_map =  hash_map<tree, tree>::create_ggc ();
+   id->copy_decl = mtcs_copy_decl_no_change;
+   id->transform_call_graph_edges = CB_CGE_DUPLICATE;
+   id->transform_new_cfg = false;
+   id->transform_return_to_modify = false;
+   id->transform_parameter = true;
+   /* Make sure not to unshare trees behind the front-end's back
+   since front-end specific mechanisms may rely on sharing.  */
+   id->regimplify = false;
+   id->do_not_unshare = true;
+   id->do_not_fold = true;
+   /* We're not inside any EH region.  */
+   id->eh_lp_nr = 0;
+   return data;
+}
+
+static tree *getHost(copy_body_data *id,tree device)
+{
+   MtcsPort *self = ((PortBodyData *)id)->self;
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsTree *mtcsTree=mtcs_target_get_tree(mtcsTarget);
+
+   tree *n =  ((PortBodyData *)id)->d2hMap->get(device);
+   if(!n){
+      //查找是不是global
+     tree ret =mtcs_tree_device_to_host(mtcsTree,device);
+     if(ret){
+        ((PortBodyData *)id)->d2hMap->put(device, ret);
+        return ((PortBodyData *)id)->d2hMap->get(device);
+     }
+   }
+   return n;
+}
+
+static void insertHost(copy_body_data *id,tree device,tree host)
+{
+   ((PortBodyData *)id)->d2hMap->put (device, host);
+   /* Always insert an identity map as well.  If we see this same new
+      node again, we won't want to duplicate it a second time.  */
+   if (device != host && host)
+      ((PortBodyData *)id)->d2hMap->put (host, host);
+}
 /**
  * 不能调用aet_print_tree
  * 因为在dump_tree 时会比较type_mode ，这时一部分是设备的一部份是主机的，断言失败
@@ -199,10 +259,12 @@ static void remove_unreachble_bb(MtcsPort *self);
 static void mtcsPortInit(MtcsPort *self)
 {
    self->processing_debug_stmt = 0;
+   self->h2dData = createCopyBodyData(self);
 }
 
 static void test_print_tree(MtcsPort *self,tree t,nboolean host)
 {
+   return;
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsTree *mtcsTree=mtcs_target_get_tree(mtcsTarget);
@@ -230,7 +292,6 @@ static void printDef(MtcsPort *self,struct function *fn,nboolean before)
    tree name;
    if(!fn)
       return;
-
    FOR_EACH_SSA_NAME (i, name, fn){
       gimple *stmt;
       //TREE_VISITED (name) = 0;
@@ -266,10 +327,7 @@ static void printDef(MtcsPort *self,struct function *fn,nboolean before)
 //原型 copy_decl_for_dup_finish tree-inline.h tree-inline.cc
 static tree mtcs_copy_decl_for_dup_finish (copy_body_data *id, tree decl, tree copy)
 {
-   tree *selfTree = id->decl_map->get (get_identifier (MTCS_CLONES));
-   wide_int result=wi::to_wide(*selfTree);
-   unsigned long long size=result.to_shwi();
-   MtcsPort *self=(MtcsPort *)(size);
+   MtcsPort *self=((PortBodyData *)id)->self;
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsGimpleExpr *mtcsGimpleExpr=mtcs_target_get_gimple_expr(mtcsTarget);
@@ -352,10 +410,7 @@ static tree mtcs_copy_decl_no_change (tree decl, copy_body_data *id)
 static tree remap_type_3 (tree *tp, int *walk_subtrees, void *data)
 {
    copy_body_data *id = (copy_body_data *) data;
-   tree *selfTree = id->decl_map->get (get_identifier (MTCS_CLONES));
-   wide_int result=wi::to_wide(*selfTree);
-   unsigned long long size=result.to_shwi();
-   MtcsPort *self=(MtcsPort *)(size);
+   MtcsPort *self=((PortBodyData *)id)->self;
    if (TYPE_P (*tp)){
       //n_debug("mtcsport.c remap_type_3 00 *type:%p self:%p\n",*tp,self);
       *walk_subtrees = 0;
@@ -373,19 +428,16 @@ static bool remap_type_2 (MtcsPort *self,tree type, copy_body_data *id)
 {
    tree t;
 #define RETURN_TRUE_IF_VAR(T) \
-  do                       \
-    {                      \
+   do {                      \
       tree _t = (T);                \
-      if (_t)                    \
-   {                    \
-     if (DECL_P (_t) && remapDecl(self,_t, id) != _t)    \
-       return true;              \
-     if (!TYPE_SIZES_GIMPLIFIED (type)       \
-         && walk_tree (&_t, remap_type_3, id, NULL))  \
-       return true;              \
-   }                    \
-    }                      \
-  while (0)
+      if (_t){                  \
+         if (DECL_P (_t) && remapDecl(self,_t, id) != _t)    \
+            return true;              \
+         if (!TYPE_SIZES_GIMPLIFIED (type) && walk_tree (&_t, remap_type_3, id, NULL))  \
+            return true;              \
+      }                    \
+   } while (0)
+
 
    switch (TREE_CODE (type)){
       case POINTER_TYPE:
@@ -406,7 +458,7 @@ static bool remap_type_2 (MtcsPort *self,tree type, copy_body_data *id)
          return false;
 
       case ARRAY_TYPE:
-         //n_debug("mtcsport.c remap_type_2 22 type:%s\n",get_tree_code_name(TREE_CODE(type)));
+         n_debug("mtcsport.c remap_type_2 22 type:%s\n",get_tree_code_name(TREE_CODE(type)));
 
          if (remap_type_2(self,TREE_TYPE (type), id)
          || (TYPE_DOMAIN (type) && remap_type_2(self,TYPE_DOMAIN (type), id)))
@@ -416,7 +468,7 @@ static bool remap_type_2 (MtcsPort *self,tree type, copy_body_data *id)
       case RECORD_TYPE:
       case UNION_TYPE:
       case QUAL_UNION_TYPE:
-         //n_debug("mtcsport.c remap_type_2 33 type:%s\n",get_tree_code_name(TREE_CODE(type)));
+         n_debug("mtcsport.c remap_type_2 33 type:%s\n",get_tree_code_name(TREE_CODE(type)));
          for (t = TYPE_FIELDS (type); t; t = DECL_CHAIN (t))
             if (TREE_CODE (t) == FIELD_DECL){
                RETURN_TRUE_IF_VAR (DECL_FIELD_OFFSET (t));
@@ -548,8 +600,9 @@ static bool mtcs_variably_modified_type_p (MtcsPort *self,tree type, tree fn)
          /* This is variably modified if some field's type is.  */
          for (t = TYPE_FIELDS (type); t; t = DECL_CHAIN (t))
             if (TREE_CODE (t) == FIELD_DECL){
-               //n_debug("mtcsport.c mtcs_variably_modified_type_p 44 FIELD_DECL type:%p,name:%s\n",
-                          //type,get_tree_code_name(TREE_CODE(type)));
+               n_debug("mtcsport.c mtcs_variably_modified_type_p 44 FIELD_DECL type:%p,name:%s\n",
+                          type,get_tree_code_name(TREE_CODE(type)));
+               //aet_print_tree(t);
                RETURN_TRUE_IF_VAR (DECL_FIELD_OFFSET (t));
                RETURN_TRUE_IF_VAR (DECL_SIZE (t));
                RETURN_TRUE_IF_VAR (DECL_SIZE_UNIT (t));
@@ -562,7 +615,8 @@ static bool mtcs_variably_modified_type_p (MtcsPort *self,tree type, tree fn)
                for what's inside so we look into it.  That's necessary in LTO
                mode because the sizes of the field tested above have been set
                to PLACEHOLDER_EXPRs by free_lang_data.  */
-               if (TREE_CODE (TREE_TYPE (t)) == QUAL_UNION_TYPE  && mtcs_variably_modified_type_p(self,TREE_TYPE (t), fn))
+               if (TREE_CODE (TREE_TYPE (t)) == QUAL_UNION_TYPE
+                     && mtcs_variably_modified_type_p(self,TREE_TYPE (t), fn))
                   return true;
             }
          break;
@@ -606,8 +660,8 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
 
    tree new_tree, t;
    char *typeCodeName=get_tree_code_name(TREE_CODE (type));
-   //n_debug("mtsport.c remap_type_1 00 type:%s type:%p integer_type_node：%p,void_type_node：%p  haveTree:%d\ typeMode:%d\n",
-        // typeCodeName,type,integer_type_node,void_type_node,haveTree,TYPE_MODE(type));
+  // n_debug("mtsport.c remap_type_1 00 type:%s type:%p haveTree:%d\ typeMode:%d\n",
+        // typeCodeName,type,haveTree,TYPE_MODE(type));
    if(TREE_CODE (type) == VOID_TYPE){
       if(haveTree){
          if(self->hostToDevice)
@@ -621,8 +675,8 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
    reference type, remap the designated type and make a new pointer or
    reference type.  */
    if (TREE_CODE (type) == POINTER_TYPE){
-      n_debug("mtsport.c remap_type_1 11 类型是指针 type:%s type:%p mode:%d \n",
-               get_tree_code_name(TREE_CODE (TREE_TYPE (type))),TREE_TYPE (type),TYPE_MODE (type));
+     // n_debug("mtsport.c remap_type_1 11 类型是指针 type:%s type:%p mode:%d \n",
+             //  get_tree_code_name(TREE_CODE (TREE_TYPE (type))),TREE_TYPE (type),TYPE_MODE (type));
       if(self->hostToDevice){
          machine_mode mode=mtcs_mode_host2device(mtcsMode,TYPE_MODE (type));
          new_tree = mtcs_tree_build_pointer_type_for_mode/*!build_pointer_type_for_mode*/(mtcsTree,
@@ -638,7 +692,7 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
             new_tree = build_type_attribute_qual_variant(new_tree,TYPE_ATTRIBUTES (type),TYPE_QUALS (type));
       }
       insert_decl_map (id, type, new_tree);
-      n_debug("mtsport.c remap_type_1 11aa 类型是指针 type:%p new_type:%p\n",TREE_TYPE (type),TREE_TYPE(new_tree));
+      insertHost(id,new_tree,type);
       return new_tree;
    }else if (TREE_CODE (type) == REFERENCE_TYPE){
       if(self->hostToDevice){
@@ -656,12 +710,13 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
             new_tree = build_type_attribute_qual_variant(new_tree,TYPE_ATTRIBUTES (type),TYPE_QUALS (type));
       }
       insert_decl_map (id, type, new_tree);
+      insertHost(id,new_tree,type);
       return new_tree;
    }else if(TREE_CODE (type) == FUNCTION_TYPE){
       tree newRetnType=remapType(self,TREE_TYPE(type),id);
       tree at=TYPE_ARG_TYPES (type);
-      n_debug("mtcsport.c remap_type_1 22 类型是函数类型 FUNCTION_TYPE 创建 funciton_type old:%p newRetnType:%p\n",
-            type,newRetnType);
+     // n_debug("mtcsport.c remap_type_1 22 类型是函数类型 FUNCTION_TYPE 创建 funciton_type old:%p newRetnType:%p\n",
+          //  type,newRetnType);
       walk_tree (&at, mtcs_copy_tree_body_r, id, NULL);
       tree newFnType ;
       if(self->hostToDevice){
@@ -669,11 +724,12 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
       }else{
          newFnType =build_function_type (newRetnType, at);
       }
-      n_debug("mtcsport.c remap_type_1 33 类型是函数类型 FUNCTION_TYPE old:%p new:%p at:%p\n",type,newFnType,at);
+     // n_debug("mtcsport.c remap_type_1 33 类型是函数类型 FUNCTION_TYPE old:%p new:%p at:%p\n",type,newFnType,at);
       tree size= TYPE_SIZE (newFnType);
       walk_tree (&size, mtcs_copy_tree_body_r, id, NULL);
       TYPE_SIZE (newFnType) = size;
       insert_decl_map (id, type, newFnType);//缓存function_type
+      insertHost(id,newFnType,type);
       return newFnType;
    }else{
       if(!haveTree){
@@ -687,8 +743,8 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
                machine_mode deviceMode= self->hostToDevice?
                         mtcs_mode_host2device(mtcsMode,TYPE_MODE(new_tree)):
                         mtcs_mode_device2host(mtcsMode,TYPE_MODE(new_tree));
-               n_debug("mtcsport.c remap_type_1 这是枚举类型 设TYPE_MODE 老:%p mode:%d 新:%p mode:%d haveTree:%d\n",
-                    type,TYPE_MODE(type),new_tree,deviceMode,haveTree);
+              // n_debug("mtcsport.c remap_type_1 这是枚举类型 设TYPE_MODE 老:%p mode:%d 新:%p mode:%d haveTree:%d\n",
+                  //  type,TYPE_MODE(type),new_tree,deviceMode,haveTree);
                SET_TYPE_MODE(new_tree,deviceMode);
             }
                break;
@@ -705,14 +761,16 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
                tree realType=remapType(self,oldType,id);
                TREE_TYPE(new_tree)=realType;
                insert_decl_map (id, oldType, realType);//缓存function_type
+               insertHost(id, realType,oldType);//缓存function_type
             }
                break;
             case RECORD_TYPE:
             {
-               machine_mode deviceMode= self->hostToDevice?
-                     mtcs_mode_host2device(mtcsMode,TYPE_MODE(new_tree)):
-                     mtcs_mode_device2host(mtcsMode,TYPE_MODE(new_tree));
-               SET_TYPE_MODE(new_tree,deviceMode);
+               machine_mode newMode= self->hostToDevice?
+               mtcs_mode_host2device(mtcsMode,TYPE_MODE(type)):
+               mtcs_mode_device2host(mtcsMode,TYPE_MODE(type));
+               TYPE_ALIAS_SET (new_tree) = -1;//重要，否则mtcsalias的alias_set_type还是主机的
+               SET_TYPE_MODE(new_tree,newMode);
             }
                break;
             default:
@@ -725,19 +783,27 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
       }
    }
    insert_decl_map (id, type, new_tree);
+   insertHost(id, new_tree,type);
    char *newName=get_tree_code_name(TREE_CODE (new_tree));
 
    /* This is a new type, not a copy of an old type.  Need to reassociate
    variants.  We can handle everything except the main variant lazily.  */
    t = TYPE_MAIN_VARIANT (type);
    if (type != t){
-      n_debug("mtsport.c remap_type_1 44  type != TYPE_MAIN_VARIANT (type) new_tree:%s %p type:%s %p t:%s %p\n",
-            newName,new_tree,typeCodeName,type,get_tree_code_name(TREE_CODE (t)),t);
+     // n_debug("mtsport.c remap_type_1 44  type != TYPE_MAIN_VARIANT (type) new_tree:%s %p type:%s %p t:%s %p\n",
+           // newName,new_tree,typeCodeName,type,get_tree_code_name(TREE_CODE (t)),t);
       t = remapType(self,t, id);
       TYPE_MAIN_VARIANT (new_tree) = t;
       TYPE_NEXT_VARIANT (new_tree) = TYPE_NEXT_VARIANT (t);
       TYPE_NEXT_VARIANT (t) = new_tree;
-      SET_TYPE_MODE(new_tree,TYPE_MODE(t));//重要 类型的mode由t决定 当 type有修饰如const volatile等时 类型的类型存在TYPE_MAIN_VARIANT中
+      TYPE_CANONICAL (t) = t;
+      TYPE_ALIAS_SET (t) = -1;
+      TYPE_CANONICAL (new_tree) = t;
+      //n_debug("mtsport.c remap_type_1 44aa new_tree:%p t:%p,TYPE_CANONICAL (new_tree):%p %d %d\n",
+         //   new_tree,t,TYPE_CANONICAL (new_tree),TYPE_ALIAS_SET (type),TYPE_ALIAS_SET (TYPE_CANONICAL (new_tree)));
+
+      //重要 类型的mode由t决定 当 type有修饰如const volatile等时 类型的类型存在TYPE_MAIN_VARIANT中
+      SET_TYPE_MODE(new_tree,TYPE_MODE(t));
    }else{
       TYPE_MAIN_VARIANT (new_tree) = new_tree;
       TYPE_NEXT_VARIANT (new_tree) = NULL;
@@ -784,18 +850,28 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
          }
          break;
       case ARRAY_TYPE:
-//         n_debug("mtsport.c remap_type_1 77   ARRAY_TYPE new_tree:%s new_tree:%p type:%s %p \n",
-//                          newName,new_tree,typeCodeName,type);
+         //n_debug("mtsport.c remap_type_1 77   ARRAY_TYPE new_tree:%s new_tree:%p type:%s %p \n",
+                         // newName,new_tree,typeCodeName,type);
          if (TYPE_MAIN_VARIANT (new_tree) != new_tree
          && TREE_TYPE (type) == TREE_TYPE (TYPE_MAIN_VARIANT (type))){
             TREE_TYPE (new_tree) = TREE_TYPE (TYPE_MAIN_VARIANT (new_tree));
-//            n_debug("mtsport.c remap_type_1 88   ARRAY_TYPE new_tree:%s new_tree:%p type:%s %p \n",
-//                                newName,new_tree,typeCodeName,type);
+            //n_debug("mtsport.c remap_type_1 88   ARRAY_TYPE new_tree:%s new_tree:%p type:%s %p \n",
+                              //  newName,new_tree,typeCodeName,type);
          }else{
-//            n_debug("mtsport.c remap_type_1 99  remapType ARRAY_TYPE new_tree:%s new_tree:%p type:%s %p \n",
-//                                newName,new_tree,typeCodeName,type);
+//            n_debug("mtsport.c remap_type_1 99  remapType ARRAY_TYPE new_tree:%s "
+//                  "new_tree:%p type:%s %p new mode:%d %s type:%s %d\n",
+//                                newName,new_tree,typeCodeName,type,
+//                                TYPE_MODE(new_tree),get_tree_code_name(TREE_CODE(new_tree)),
+//                                get_tree_code_name(TREE_CODE(TREE_TYPE(new_tree))),
+//                                TYPE_MODE(TREE_TYPE(new_tree)));
+
             TREE_TYPE (new_tree) = remapType(self,TREE_TYPE (new_tree), id);
          }
+         TYPE_ALIAS_SET (new_tree) = -1;
+         if (TYPE_CANONICAL (type) == type)
+            TYPE_CANONICAL (new_tree) = new_tree;
+         else
+            TYPE_CANONICAL (new_tree) = remapType(self,TYPE_CANONICAL (type), id);
 
          if (TYPE_MAIN_VARIANT (new_tree) != new_tree){
             gcc_checking_assert (TYPE_DOMAIN (type) == TYPE_DOMAIN (TYPE_MAIN_VARIANT (type)));
@@ -821,22 +897,22 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
       case RECORD_TYPE:
       case UNION_TYPE:
       case QUAL_UNION_TYPE:
-//         n_debug("mtsport.c remap_type_1 101 %s type:%p,new_type:%p %s\n",
-//               get_tree_code_name(TREE_CODE(new_tree)),type,new_tree, getRecordName(new_tree));
+         //n_debug("mtsport.c remap_type_1 101 %s type:%p,new_type:%p %s aliasset:%d\n",
+               //get_tree_code_name(TREE_CODE(new_tree)),type,new_tree, getRecordName(new_tree),TYPE_ALIAS_SET (new_tree));
          if (TYPE_MAIN_VARIANT (type) != type && TYPE_FIELDS (type) == TYPE_FIELDS (TYPE_MAIN_VARIANT (type))){
 //            n_debug("mtsport.c remap_type_1 102 %s type:%p,new_tree:%p %p fields:%p\n",
 //                  get_tree_code_name(TREE_CODE(new_tree)),type,new_tree,TYPE_MAIN_VARIANT (new_tree),
-            //TYPE_FIELDS (TYPE_MAIN_VARIANT (new_tree)));
+//                  TYPE_FIELDS (TYPE_MAIN_VARIANT (new_tree)));
             TYPE_FIELDS (new_tree) = TYPE_FIELDS (TYPE_MAIN_VARIANT (new_tree));
          }else{
             const char *recordName = getRecordName(new_tree);
             tree f, nf = NULL;
             for (f = TYPE_FIELDS (new_tree); f ; f = DECL_CHAIN (f)){
-//               n_debug("mtsport.c remap_type_1 103 f:%p %s new_tree:%p recordName:%s\n",
-//                     f,IDENTIFIER_POINTER(DECL_NAME(f)),new_tree,recordName);
+              // n_debug("mtsport.c remap_type_1 103 f:%p %s new_tree:%p recordName:%s\n",
+                   //  f,IDENTIFIER_POINTER(DECL_NAME(f)),new_tree,recordName);
                t = remapDecl(self,f, id);
-//               n_debug("mtsport.c remap_type_1 104 f:%p %s new_tree:%p t:%p recordName:%s\n",
-//                     f,IDENTIFIER_POINTER(DECL_NAME(f)),new_tree,t,recordName);
+               //n_debug("mtsport.c remap_type_1 104 f:%p %s new_tree:%p t:%p recordName:%s\n",
+                    // f,IDENTIFIER_POINTER(DECL_NAME(f)),new_tree,t,recordName);
                DECL_ABSTRACT_ORIGIN (t)=NULL_TREE;
                DECL_CONTEXT (t) = new_tree;
                DECL_CHAIN (t) = nf;
@@ -849,9 +925,11 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
          //重要的方法，加入替换type_decl,原tree-inline.cc没有处理type_decl
          if(TREE_CODE (new_tree) == RECORD_TYPE
          && TYPE_NAME(new_tree) && TREE_CODE(TYPE_NAME(new_tree))==TYPE_DECL){
-            //n_debug("mtcsport remap_type_1 type_dec old:%p new:%p recordName:%s\n",type,new_tree, getRecordName(new_tree));
+           // n_debug("mtcsport remap_type_1 type_dec old:%p new:%p recordName:%s\n",type,new_tree, getRecordName(new_tree));
             TYPE_NAME(new_tree) = remapDecl(self,TYPE_NAME(new_tree),id);
          }
+         TYPE_ALIAS_SET (new_tree) = -1;//重要，否则mtcsalias的alias_set_type还是主机的
+
          break;
       case COMPLEX_TYPE:
          n_debug("mtsport.c remap_type_1 是复数类型 :%s\n",get_tree_code_name(TREE_CODE (new_tree)));
@@ -859,8 +937,8 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
       case OFFSET_TYPE:
       default:
          /* Shouldn't have been thought variable sized.  */
-         n_debug("mtsport.c remap_type_1 出错 :%s mode:%d %s\n",get_tree_code_name(TREE_CODE (new_tree)),TYPE_MODE(new_tree),GET_MODE_NAME(TYPE_MODE(new_tree)));
-         aet_print_tree(new_tree);
+         n_debug("mtsport.c remap_type_1 出错 :%s mode:%d %s\n",
+               get_tree_code_name(TREE_CODE (new_tree)),TYPE_MODE(new_tree),GET_MODE_NAME(TYPE_MODE(new_tree)));
          gcc_unreachable ();
    }
 
@@ -878,10 +956,8 @@ static tree remap_type_1 (MtcsPort *self,tree type, copy_body_data *id,nboolean 
       walk_tree (&TYPE_SIZE (new_tree), mtcs_copy_tree_body_r, id, NULL);
       walk_tree (&TYPE_SIZE_UNIT (new_tree), mtcs_copy_tree_body_r, id, NULL);
    }
-
    return new_tree;
 }
-
 
 //原型 remap_type tree-inline.h
 static tree remapType (MtcsPort *self,tree type, copy_body_data *id)
@@ -897,10 +973,19 @@ static tree remapType (MtcsPort *self,tree type, copy_body_data *id)
       return type;
    }
    /* See if we have remapped this type.  */
+   if(!self->hostToDevice){
+      node = getHost(id,type);
+      if(!node){
+         aet_print_tree_skip_debug(type);
+         n_error("remapType 从device获取主机的tree失败.");
+      }
+      return *node;
+   }
    node = id->decl_map->get (type);
    if (node){
-      n_debug("mtcsport.c remapType 11 :类型已缓存在decl_map中 type:%p name:%s mode:%d 新类型 node:%p %s mode:%d\n",
-            type,get_tree_code_name(TREE_CODE(type)),TYPE_MODE(type),*node,get_tree_code_name(TREE_CODE(*node)),TYPE_MODE(*node));
+//      n_debug("mtcsport.c remapType 11 :类型已缓存在decl_map中 type:%p name:%s mode:%d 新类型 node:%p %s mode:%d\n",
+//            type,get_tree_code_name(TREE_CODE(type)),TYPE_MODE(type),
+//            *node,get_tree_code_name(TREE_CODE(*node)),TYPE_MODE(*node));
       return *node;
    }
 
@@ -913,13 +998,6 @@ static tree remapType (MtcsPort *self,tree type, copy_body_data *id)
               // type,get_tree_code_name(TREE_CODE(type)),new_tree,TYPE_MODE(type),TYPE_MODE(new_tree));
           haveTree = TRUE;
       }
-   }else{
-      if(mtcs_tree_is_device_global(mtcsTree,type)){
-         tree new_tree=mtcs_tree_device_to_host(mtcsTree,type);
-         //n_debug("mtcsport.c remapType 22 类型是设备中的，可以在主机中对应的类型 type:%p name:%s new_tree:%p old mode:%d new mode:%d\n",
-         //type,get_tree_code_name(TREE_CODE(type)),new_tree,TYPE_MODE(type),TYPE_MODE(new_tree));
-         haveTree = TRUE;
-      }
    }
 
    /* The type only needs remapping if it's variably modified.  */
@@ -929,8 +1007,8 @@ static tree remapType (MtcsPort *self,tree type, copy_body_data *id)
        || (id->dont_remap_vla_if_no_change && !remap_type_2 (self,type, id))){
        //insert_decl_map (id, type, type);
        //return type;
-       n_debug("mtcsport.c remapType 22 在主机中是不用map，因为:%s mode:%d\n",
-             get_tree_code_name(TREE_CODE(type)),TYPE_MODE(type));
+      // n_debug("mtcsport.c remapType 22 在主机中是不用map，因为:%s mode:%d type:%p\n",
+             //get_tree_code_name(TREE_CODE(type)),TYPE_MODE(type),type);
    }
 
 //   n_debug("mtcsport.c remapType 44 执行 remap_type_1 type:%p %s haveTree:%d\n",
@@ -1061,6 +1139,7 @@ static void remap_block (MtcsPort *self,tree *block, copy_body_data *id)
 
   /* Remember the remapped block.  */
   insert_decl_map (id, old_block, new_block);
+  insertHost(id, new_block,old_block);
 }
 
 static bool is_parm (tree decl)
@@ -1146,9 +1225,7 @@ static tree remap_ssa_name(MtcsPort *self,tree name, copy_body_data *id)
 {
    tree new_tree, var;
    tree *n;
-
    gcc_assert (TREE_CODE (name) == SSA_NAME);
-
    n = id->decl_map->get (name);
    if (n){
       /* When we perform edge redirection as part of CFG copy, IPA-SRA can
@@ -1185,11 +1262,13 @@ static tree remap_ssa_name(MtcsPort *self,tree name, copy_body_data *id)
          tree vexpr = build_debug_expr_decl (TREE_TYPE (name));
          /* FIXME: Is setting the mode really necessary? */
          SET_DECL_MODE (vexpr, DECL_MODE (SSA_NAME_VAR (name)));
-         n_debug("mtcsport.c remap_ssa_name 00 SSA_NAME_VAR (name):mode:%d %p",DECL_MODE (SSA_NAME_VAR (name)),SSA_NAME_VAR (name));
+         n_debug("mtcsport.c remap_ssa_name 00 SSA_NAME_VAR (name):mode:%d %p",
+               DECL_MODE (SSA_NAME_VAR (name)),SSA_NAME_VAR (name));
          def_temp = gimple_build_debug_source_bind (vexpr, val, NULL);
          gsi = gsi_after_labels (single_succ (ENTRY_BLOCK_PTR_FOR_FN (cfun)));
          gsi_insert_before (&gsi, def_temp, GSI_SAME_STMT);
          insert_decl_map (id, val, vexpr);
+         insertHost(id, vexpr,val);
          return vexpr;
       }
       self->processing_debug_stmt = -1;
@@ -1207,18 +1286,19 @@ static tree remap_ssa_name(MtcsPort *self,tree name, copy_body_data *id)
    && !DECL_NAME (var))){
       n_debug("mtcsport.c remap_ssa_name 11 var:%p name:%p \n",var,name);
       struct ptr_info_def *pi;
-      new_tree = name;//make_ssa_name (remapType(self,TREE_TYPE (name), id));
+      //不能创建新的，cfun->gimple_df->ssa_names,是从clone来的它们的ssa_version已确定，在expand时需要用到
+      new_tree = name;
       tree newtype=remapType(self,TREE_TYPE (name), id);
       if(TYPE_P(newtype)){
            TREE_TYPE (new_tree) = TYPE_MAIN_VARIANT (newtype);
            SET_SSA_NAME_VAR_OR_IDENTIFIER (new_tree, NULL_TREE);
       }
-     // SET_SSA_NAME_VAR_OR_IDENTIFIER(new_tree,newtype);
       if (!var && SSA_NAME_IDENTIFIER (name)){
          n_debug("mtcsport.c remap_ssa_name 22 var:%p name:%p new_tree:%p %p\n",var,name,new_tree,SSA_NAME_IDENTIFIER (name));
          SET_SSA_NAME_VAR_OR_IDENTIFIER (new_tree, SSA_NAME_IDENTIFIER (name));
       }
-      insert_decl_map (id, name, new_tree);
+      //insert_decl_map (id, name, new_tree);
+      //insertHost(id, new_tree,name);
       SSA_NAME_OCCURS_IN_ABNORMAL_PHI (new_tree) = SSA_NAME_OCCURS_IN_ABNORMAL_PHI (name);
       /* At least IPA points-to info can be directly transferred.  */
       if (id->src_cfun->gimple_df
@@ -1251,11 +1331,12 @@ static tree remap_ssa_name(MtcsPort *self,tree name, copy_body_data *id)
    || TREE_CODE (SSA_NAME_VAR (name)) != RESULT_DECL
    || !id->transform_return_to_modify)){
       struct ptr_info_def *pi;
-      //new_tree = make_ssa_name (new_tree);
+      //不能创建新的，cfun->gimple_df->ssa_names,是从clone来的它们的ssa_version已确定，在expand时需要用到
       TREE_TYPE (name) = TREE_TYPE (new_tree);
       SET_SSA_NAME_VAR_OR_IDENTIFIER (name, new_tree);
       new_tree=name;
-      insert_decl_map (id, name, new_tree);
+      //insert_decl_map (id, name, new_tree);
+      //insertHost(id, new_tree,name);
       n_debug("mtcsport.c remap_ssa_name 44 创建新的ssa var:%p new_tree:%p\n",var,new_tree);
       SSA_NAME_OCCURS_IN_ABNORMAL_PHI (new_tree) = SSA_NAME_OCCURS_IN_ABNORMAL_PHI (name);
       /* At least IPA points-to info can be directly transferred.  */
@@ -1302,7 +1383,8 @@ static tree remap_ssa_name(MtcsPort *self,tree name, copy_body_data *id)
       }
    }else{
       n_debug("mtcsport.c remap_ssa_name 100 插入 name:%p new_tree:%p\n",name,new_tree);
-      insert_decl_map (id, name, new_tree);
+      //insert_decl_map (id, name, new_tree);
+      //insertHost(id, new_tree,name);
    }
    return new_tree;
 }
@@ -1350,7 +1432,11 @@ static void cloneInit(MtcsPort *self, tree constructor ,copy_body_data *id)
                if(newdecl){
                   n_debug("mtcsport.c cloneInit 00 找到函数地址:新:%p 老:%p\n",newdecl,val);
                   insert_decl_map (id, op, newdecl);
+                  insertHost(id, newdecl,op);
                   TREE_OPERAND(val,0)=newdecl;
+               }else{
+                  aet_print_tree_skip_debug(val);
+                  n_error("变量初始值不存在!,报告此错识。");
                }
             }
          }
@@ -1407,7 +1493,7 @@ static tree mtcs_copy_tree_r (MtcsPort *self,tree *tp, int *walk_subtrees, void 
       tree new_tree;
       new_tree = copy_node (*tp);
       CONSTRUCTOR_ELTS (new_tree) = vec_safe_copy (CONSTRUCTOR_ELTS (*tp));
-      n_debug("mtcsport.c mtcs_copy_tree_r 11 NEW_TREE:%p *tp:%p code:%s\n",new_tree,*tp,get_tree_code_name(code));
+      n_debug("mtcsport.c mtcs_copy_tree_r 11 CONSTRUCTOR:%p *tp:%p code:%s\n",new_tree,*tp,get_tree_code_name(code));
       cloneInit(self,new_tree,id);
       *tp = new_tree;
    }else if (code == STATEMENT_LIST)
@@ -1430,17 +1516,14 @@ static tree mtcs_copy_tree_r (MtcsPort *self,tree *tp, int *walk_subtrees, void 
 static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
 {
    copy_body_data *id = (copy_body_data *) data;
-   tree fn = id->src_fn;
-   tree new_block;
-
-   tree *selfTree = id->decl_map->get (get_identifier (MTCS_CLONES));
-   wide_int result=wi::to_wide(*selfTree);
-   unsigned long long size=result.to_shwi();
-   MtcsPort *self=(MtcsPort *)(size);
+   MtcsPort *self=((PortBodyData *)id)->self;
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsTree  *mtcsTree=mtcs_target_get_tree(mtcsTarget);
    MtcsConst *mtcsConst=mtcs_target_get_const(mtcsTarget);
+
+   tree fn = id->src_fn;
+   tree new_block;
 
    /* Begin by recognizing trees that we'll completely rewrite for the
    inlining context.  Our output for these trees is completely
@@ -1452,7 +1535,7 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
    contained MODIFY_EXPR.  The branch semantics of the return will
    be handled elsewhere by manipulating the CFG rather than a statement.  */
    if (TREE_CODE (*tp) == RETURN_EXPR && id->transform_return_to_modify){
-      n_debug("mtcsport.c mtcs_copy_tree_body_r 00 RETURN_EXPR %p\n",*tp);
+     // n_debug("mtcsport.c mtcs_copy_tree_body_r 00 RETURN_EXPR %p\n",*tp);
       tree assignment = TREE_OPERAND (*tp, 0);
 
       /* If we're returning something, just turn that into an
@@ -1469,7 +1552,7 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
          return (tree) (void *)1;
       }
    }else if (TREE_CODE (*tp) == SSA_NAME){
-      n_debug("mtcsport.c mtcs_copy_tree_body_r 11 SSA_NAME *tp:%p %s\n",*tp,get_tree_code_name(TREE_CODE(*tp)));
+     // n_debug("mtcsport.c mtcs_copy_tree_body_r 11 SSA_NAME *tp:%p %s\n",*tp,get_tree_code_name(TREE_CODE(*tp)));
       *tp = remap_ssa_name(self,*tp, id);
       *walk_subtrees = 0;
       return NULL;
@@ -1483,8 +1566,8 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
 
       /* Remap the declaration.  */
       new_decl = remapDecl(self,*tp, id);
-      n_debug("mtcsport.c mtcs_copy_tree_body_r 22  auto_var_in_fn_p (*tp, fn) *tp:%p %s new_decl:%p\n",
-            *tp,get_tree_code_name(TREE_CODE(*tp)),new_decl);
+     // n_debug("mtcsport.c mtcs_copy_tree_body_r 22  auto_var_in_fn_p (*tp, fn) *tp:%p %s new_decl:%p\n",
+         //   *tp,get_tree_code_name(TREE_CODE(*tp)),new_decl);
 
       gcc_assert (new_decl);
       /* Replace this variable with the copy.  */
@@ -1498,7 +1581,7 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
    else if (TREE_CODE (*tp) == LABEL_DECL  && (! DECL_CONTEXT (*tp) || decl_function_context (*tp) == id->src_fn)){
       /* These may need to be remapped for EH handling.  */
       *tp = remapDecl(self,*tp, id);
-     n_debug("mtcsport.c mtcs_copy_tree_body_r 33 *tp:%p %s \n",*tp,get_tree_code_name(TREE_CODE(*tp)));
+    // n_debug("mtcsport.c mtcs_copy_tree_body_r 33 *tp:%p %s \n",*tp,get_tree_code_name(TREE_CODE(*tp)));
    }else if(TREE_CODE (*tp) == VAR_DECL && ( DECL_EXTERNAL(*tp) ||   TREE_STATIC(*tp) ||  TREE_PUBLIC(*tp))){
       struct cgraph_node *cnode = (*tp)->decl_with_vis.symtab_node;
       varpool_node *vnode;
@@ -1508,12 +1591,12 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
 
         char *varName = IDENTIFIER_POINTER(DECL_NAME(old));
         char *globalName = IDENTIFIER_POINTER(DECL_NAME(vnode->decl));
-        n_debug("mtcsport.c mtcs_copy_tree_body_r 44 找全局变量所在的节点 old:%p tp:%p node:%p decl:%p node:%p %s %s %d %d %d %d %d %d %d %d %d %d %d %d\n",
-               old,*tp,cnode,vnode->decl,vnode,varName,globalName,DECL_EXTERNAL(old),DECL_EXTERNAL(vnode->decl),
-               TREE_PUBLIC(old) , TREE_PUBLIC(vnode->decl),TREE_STATIC(old),TREE_STATIC(vnode->decl),
-               HAS_DECL_ASSEMBLER_NAME_P(old),HAS_DECL_ASSEMBLER_NAME_P(vnode->decl),
-               DECL_ASSEMBLER_NAME_SET_P (old),DECL_ASSEMBLER_NAME_SET_P (vnode->decl),DECL_ASSEMBLER_NAME (old) != DECL_NAME (old),
-               DECL_ASSEMBLER_NAME (vnode->decl) != DECL_NAME (vnode->decl));
+//        n_debug("mtcsport.c mtcs_copy_tree_body_r 44 找全局变量所在的节点 old:%p tp:%p node:%p decl:%p node:%p %s %s %d %d %d %d %d %d %d %d %d %d %d %d\n",
+//               old,*tp,cnode,vnode->decl,vnode,varName,globalName,DECL_EXTERNAL(old),DECL_EXTERNAL(vnode->decl),
+//               TREE_PUBLIC(old) , TREE_PUBLIC(vnode->decl),TREE_STATIC(old),TREE_STATIC(vnode->decl),
+//               HAS_DECL_ASSEMBLER_NAME_P(old),HAS_DECL_ASSEMBLER_NAME_P(vnode->decl),
+//               DECL_ASSEMBLER_NAME_SET_P (old),DECL_ASSEMBLER_NAME_SET_P (vnode->decl),DECL_ASSEMBLER_NAME (old) != DECL_NAME (old),
+//               DECL_ASSEMBLER_NAME (vnode->decl) != DECL_NAME (vnode->decl));
 
         if(!strcmp(varName,globalName)
               && HAS_DECL_ASSEMBLER_NAME_P(old)
@@ -1548,8 +1631,8 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
    remapped.  copy_tree_r will not copy a constant.  */
    else if (CONSTANT_CLASS_P (*tp)){
       tree new_type = remapType(self,TREE_TYPE (*tp), id);
-      n_debug("mtcsport.c mtcs_copy_tree_body_r 55 常数 *tp:%p %s new_type:%p mode:%d\n",
-            *tp,get_tree_code_name(TREE_CODE(*tp)),new_type,TYPE_MODE(new_type));
+     // n_debug("mtcsport.c mtcs_copy_tree_body_r 55 常数 *tp:%p %s new_type:%p mode:%d\n",
+           // *tp,get_tree_code_name(TREE_CODE(*tp)),new_type,TYPE_MODE(new_type));
 
       if (new_type == TREE_TYPE (*tp))
          *walk_subtrees = 0;
@@ -1565,8 +1648,7 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
    /* Otherwise, just copy the node.  Note that copy_tree_r already
    knows not to copy VAR_DECLs, etc., so this is safe.  */
    else{
-      n_debug("mtcsport.c mtcs_copy_tree_body_r 88 处理其它类型 *tp:%p %s \n",*tp,get_tree_code_name(TREE_CODE(*tp)));
-
+     // n_debug("mtcsport.c mtcs_copy_tree_body_r 88 处理其它类型 *tp:%p %s \n",*tp,get_tree_code_name(TREE_CODE(*tp)));
       /* Here we handle trees that are not completely rewritten.
       First we detect some inlining-induced bogosities for
       discarding.  */
@@ -1592,8 +1674,8 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
          pointer argument is an ADDR_EXPR.  */
          tree decl = TREE_OPERAND (*tp, 0);
          tree *n = id->decl_map->get (decl);
-         n_debug("mtcsport.c mtcs_copy_tree_body_r 99 剩于类型中的 INDIRECT_REF_P *tp:%p %s %p\n",
-               *tp,get_tree_code_name(TREE_CODE(*tp)),n);
+        // n_debug("mtcsport.c mtcs_copy_tree_body_r 99 剩于类型中的 INDIRECT_REF_P *tp:%p %s %p\n",
+              // *tp,get_tree_code_name(TREE_CODE(*tp)),n);
 
          if (n){
             /* If we happen to get an ADDR_EXPR in n->value, strip
@@ -1631,19 +1713,16 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
             return NULL;
          }
       }else if (TREE_CODE (*tp) == MEM_REF /*!&& !id->do_not_fold*/){
-         n_debug("mtcsport.c mtcs_copy_tree_body_r 100 剩于类型中的 MEM_REF *tp:%p %s \n",
-               *tp,get_tree_code_name(TREE_CODE(*tp)));
+       //  n_debug("mtcsport.c mtcs_copy_tree_body_r 100 剩于类型中的 MEM_REF *tp:%p %s \n",
+              // *tp,get_tree_code_name(TREE_CODE(*tp)));
 
          /* We need to re-canonicalize MEM_REFs from inline substitutions
          that can happen when a pointer argument is an ADDR_EXPR.
          Recurse here manually to allow that.  */
          tree ptr = TREE_OPERAND (*tp, 0);
-         //aet_print_tree(ptr);
-         //test_print_tree(self,TREE_OPERAND (*tp, 1),FALSE);
          tree type = remapType(self,TREE_TYPE (*tp), id);
          tree old = *tp;
          walk_tree (&ptr, mtcs_copy_tree_body_r, data, NULL);
-         //*tp = mtcs_const_fold_build2/*!fold_build2*/(mtcsConst,MEM_REF, type, ptr, TREE_OPERAND (*tp, 1));
          tree op1 = TREE_OPERAND (*tp, 1);
          walk_tree (&op1, mtcs_copy_tree_body_r, data, NULL);
          *tp = build2 (MEM_REF, type, ptr, op1);
@@ -1666,7 +1745,7 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
 
       /* Here is the "usual case".  Copy this tree node, and then
       tweak some special cases.  */
-      n_debug("mtcsport.c mtcs_copy_tree_body_r 101 处理剩于类型 *tp:%p %s\n",*tp,get_tree_code_name(TREE_CODE(*tp)));
+    //  n_debug("mtcsport.c mtcs_copy_tree_body_r 101 处理剩于类型 *tp:%p %s\n",*tp,get_tree_code_name(TREE_CODE(*tp)));
       mtcs_copy_tree_r(self,tp, walk_subtrees, (void*)id);
 
       /* If EXPR has block defined, map it to newly constructed block.
@@ -1674,14 +1753,14 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
       of function call if we are not remapping a type.  */
       if (EXPR_P (*tp)){
          new_block = id->remapping_type_depth == 0 ? id->block : NULL;
-         n_debug("mtcsport.c mtcs_copy_tree_body_r 102 处理剩于类型 *tp:%p %s %p\n",
-               *tp,get_tree_code_name(TREE_CODE(*tp)),new_block);
+         //n_debug("mtcsport.c mtcs_copy_tree_body_r 102 处理剩于类型 *tp:%p %s %p\n",
+              // *tp,get_tree_code_name(TREE_CODE(*tp)),new_block);
 
          if (TREE_BLOCK (*tp)){
             tree *n;
             n = id->decl_map->get (TREE_BLOCK (*tp));
-            n_debug("mtcsport.c mtcs_copy_tree_body_r 103 处理剩于类型 *tp:%p %s %p %p\n",
-                          *tp,get_tree_code_name(TREE_CODE(*tp)),new_block,n);
+           // n_debug("mtcsport.c mtcs_copy_tree_body_r 103 处理剩于类型 *tp:%p %s %p %p\n",
+                       //   *tp,get_tree_code_name(TREE_CODE(*tp)),new_block,n);
             if (n)
                new_block = *n;
          }
@@ -1689,8 +1768,10 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
       }
       if (TREE_CODE (*tp) != OMP_CLAUSE)
          TREE_TYPE (*tp) = remapType(self,TREE_TYPE (*tp), id);
-      n_debug("mtcsport.c mtcs_copy_tree_body_r 104 处理剩于类型 *tp:%p %s type:%p typemainvariant:%p\n",
-            *tp,get_tree_code_name(TREE_CODE(*tp)), TREE_TYPE (*tp),TREE_TYPE (*tp)?TYPE_MAIN_VARIANT (TREE_TYPE (*tp)):NULL_TREE);
+
+     // n_debug("mtcsport.c mtcs_copy_tree_body_r 104 处理剩于类型 *tp:%p %s type:%p typemainvariant:%p\n",
+          //  *tp,get_tree_code_name(TREE_CODE(*tp)), TREE_TYPE (*tp),
+          //  TREE_TYPE (*tp)?TYPE_MAIN_VARIANT (TREE_TYPE (*tp)):NULL_TREE);
 
       /* The copied TARGET_EXPR has never been expanded, even if the
       original node was expanded already.  */
@@ -1703,28 +1784,28 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
       and friends are up-to-date.  */
       else if (TREE_CODE (*tp) == ADDR_EXPR){
          int invariant = is_gimple_min_invariant (*tp);
-         n_debug("mtcsport.c mtcs_copy_tree_body_r 105 处理 ADDR_EXPR *tp:%p %s invariant:%d\n",
-               *tp,get_tree_code_name(TREE_CODE(*tp)),invariant);
+         //n_debug("mtcsport.c mtcs_copy_tree_body_r 105 处理 ADDR_EXPR *tp:%p %s invariant:%d\n",
+              // *tp,get_tree_code_name(TREE_CODE(*tp)),invariant);
 
          walk_tree (&TREE_OPERAND (*tp, 0), mtcs_copy_tree_body_r, id, NULL);
          /* Handle the case where we substituted an INDIRECT_REF
          into the operand of the ADDR_EXPR.  */
          if (INDIRECT_REF_P (TREE_OPERAND (*tp, 0))   && !id->do_not_fold){
-            n_debug("mtcsport.c mtcs_copy_tree_body_r 106 *tp:%p %s invariant:%d\n",*tp,get_tree_code_name(TREE_CODE(*tp)),invariant);
+           // n_debug("mtcsport.c mtcs_copy_tree_body_r 106 *tp:%p %s invariant:%d\n",*tp,get_tree_code_name(TREE_CODE(*tp)),invariant);
 
             tree t = TREE_OPERAND (TREE_OPERAND (*tp, 0), 0);
             if (TREE_TYPE (t) != TREE_TYPE (*tp))
                t = mtcs_const_fold_convert/*!fold_convert*/(mtcsConst,remapType(self,TREE_TYPE (*tp), id), t);
             *tp = t;
          }else{
-            n_debug("mtcsport.c mtcs_copy_tree_body_r 107 *tp:%p %s invariant:%d\n",*tp,get_tree_code_name(TREE_CODE(*tp)),invariant);
+           // n_debug("mtcsport.c mtcs_copy_tree_body_r 107 *tp:%p %s invariant:%d\n",*tp,get_tree_code_name(TREE_CODE(*tp)),invariant);
             recompute_tree_invariant_for_addr_expr (*tp);
          }
          /* If this used to be invariant, but is not any longer,
          then regimplification is probably needed.  */
          if (invariant && !is_gimple_min_invariant (*tp)){
-            n_debug("mtcsport.c mtcs_copy_tree_body_r 108 *tp:%p %s invariant:%d\n",
-                  *tp,get_tree_code_name(TREE_CODE(*tp)),invariant);
+            //n_debug("mtcsport.c mtcs_copy_tree_body_r 108 *tp:%p %s invariant:%d\n",
+                  //*tp,get_tree_code_name(TREE_CODE(*tp)),invariant);
             id->regimplify = true;
          }
 
@@ -1747,13 +1828,15 @@ static tree mtcs_copy_tree_body_r (tree *tp, int *walk_subtrees, void *data)
       }else if(TREE_CODE (*tp) == COMPONENT_REF){
 
          tree field=  TREE_OPERAND (*tp, 1);
-         n_debug("mtcsport.c mtcs_copy_tree_body_r 109 *tp:%p map COMMPONENT_REr的field——decl %s\n",
-               *tp,get_tree_code_name(TREE_CODE(field)));
+        // n_debug("mtcsport.c mtcs_copy_tree_body_r 109 *tp:%p map COMMPONENT_REr的field——decl %s\n",
+              // *tp,get_tree_code_name(TREE_CODE(field)));
          if(TREE_CODE(field)==FIELD_DECL)
             TREE_OPERAND (*tp, 1) = remapDecl(self,field,id);
       }else if(TREE_CODE (*tp) == FUNCTION_DECL){
-         n_debug("mtcsport.c mtcs_copy_tree_body_r 110  remapdecl funciton_decl old:%p\n",*tp);
+       //  n_debug("mtcsport.c mtcs_copy_tree_body_r 110  remapdecl funciton_decl old:%p\n",*tp);
          *tp = remapDecl(self,*tp, id);
+         //重要，否则mode还是18,不是7
+         (*tp)->decl_with_rtl.rtl = NULL;
       }
    }
    /* Keep iterating.  */
@@ -1769,11 +1852,20 @@ static tree remapDecl (MtcsPort *self,tree decl, copy_body_data *id)
    MtcsTree  *mtcsTree=mtcs_target_get_tree(mtcsTarget);
 
    tree *n;
+   if(!self->hostToDevice){
+      n = getHost(id,decl);
+      if(!n){
+         aet_print_tree_skip_debug(decl);
+         n_error("remapDecl 从device获取主机的tree失败.");
+      }
+      return *n;
+   }
+
    /* We only remap local variables in the current function.  */
    /* See if we have remapped this declaration.  */
    n = id->decl_map->get (decl);
    if (!n && self->processing_debug_stmt){
-      n_debug("mtcsport.c remapDecl 00 直接返回 decl  processing_debug_stmt:%d\n",self->processing_debug_stmt);
+      //n_debug("mtcsport.c remapDecl 00 直接返回 decl  processing_debug_stmt:%d\n",self->processing_debug_stmt);
       self->processing_debug_stmt = -1;
       return decl;
    }
@@ -1784,7 +1876,7 @@ static tree remapDecl (MtcsPort *self,tree decl, copy_body_data *id)
    && id->prevent_decl_creation_for_types
    && id->remapping_type_depth > 0
    && (VAR_P (decl) || TREE_CODE (decl) == PARM_DECL)){
-      n_debug("mtcsport.c remapDecl 11 直接返回 decl  processing_debug_stmt:%d\n",self->processing_debug_stmt);
+     // n_debug("mtcsport.c remapDecl 11 直接返回 decl  processing_debug_stmt:%d\n",self->processing_debug_stmt);
       return decl;
    }
 
@@ -1793,23 +1885,25 @@ static tree remapDecl (MtcsPort *self,tree decl, copy_body_data *id)
    if (!n){
       /* Make a copy of the variable or label.  */
       tree t = id->copy_decl (decl, id);
-      n_debug("mtcsport.c remapDecl 22 新:%p 原decl:%p new rtl:%p old rtl:%p %s %s USE:%d\n",
-            t,decl,decl->decl_with_rtl.rtl,t->decl_with_rtl.rtl,
-            DECL_NAME(decl)?IDENTIFIER_POINTER(DECL_NAME(decl)):"null",
-                  get_tree_code_name(TREE_CODE(decl)),TREE_USED(t));
+//      n_debug("mtcsport.c remapDecl 22 新:%p 原decl:%p new rtl:%p old rtl:%p %s %s USE:%d\n",
+//            t,decl,decl->decl_with_rtl.rtl,t->decl_with_rtl.rtl,
+//            DECL_NAME(decl)?IDENTIFIER_POINTER(DECL_NAME(decl)):"null",
+//                  get_tree_code_name(TREE_CODE(decl)),TREE_USED(t));
       DECL_ABSTRACT_ORIGIN (t)=NULL_TREE;//原始的声明也会复制到新的声明中，这里设为空。
       /* Remember it, so that if we encounter this local entity again
       we can reuse this copy.  Do this early because remap_type may
       need this decl for TYPE_STUB_DECL.  */
       insert_decl_map (id, decl, t);
+      insertHost(id, t,decl);
       if (!DECL_P (t) || t == decl)
          return t;
       /* Remap types, if necessary.  */
-      n_debug("mtcsport.c remapDecl 33 新DECL的类型:%p mode:%d name:%s 原DECL的类型:%p 如果新类型与原类型相同说明类型没有克隆\n",
-            TREE_TYPE (t),TYPE_MODE(TREE_TYPE (t)),get_tree_code_name(TREE_CODE(TREE_TYPE (t))),TREE_TYPE (decl));
-
+//      n_debug("mtcsport.c remapDecl 33 新decl:%p %s 原decl:%p 原类型:%p mode:%d name:%s\n",
+//            t,get_tree_code_name(TREE_CODE(t)),decl,
+//            TREE_TYPE (t),TYPE_MODE(TREE_TYPE (t)),get_tree_code_name(TREE_CODE(TREE_TYPE (t))));
       TREE_TYPE (t) = remapType(self,TREE_TYPE (t), id);
-
+//      n_debug("mtcsport.c remapDecl 33aa 新decl:%p 新类型:%p %s mode:%d 原:%p\n",
+//            t,TREE_TYPE (t),get_tree_code_name(TREE_CODE(TREE_TYPE (t))),TYPE_MODE(TREE_TYPE (t)),decl);
       if (TREE_CODE (t) == TYPE_DECL){
          DECL_ORIGINAL_TYPE (t) = remapType(self,DECL_ORIGINAL_TYPE (t), id);
          /* Preserve the invariant that DECL_ORIGINAL_TYPE != TREE_TYPE,
@@ -1873,7 +1967,7 @@ static tree remap_blocks (MtcsPort *self,tree block, copy_body_data *id)
    /* Blocks are in arbitrary order, but make things slightly prettier and do
    not swap order when producing a copy.  */
    BLOCK_SUBBLOCKS (new_tree) = blocks_nreverse (BLOCK_SUBBLOCKS (new_tree));
-   n_debug("mtcsport.c remap_blocks new_tree :%p old:%p\n",new_tree,block);
+   //n_debug("mtcsport.c remap_blocks new_tree :%p old:%p\n",new_tree,block);
    return new_tree;
 }
 
@@ -1903,33 +1997,33 @@ static tree replaceFndecl(MtcsPort *self, tree fndecl,copy_body_data *id)
    if (fndecl_built_in_p (fndecl)){
       built_in_function code = DECL_FUNCTION_CODE (fndecl);
       tree decl= builtin_decl_explicit(code);
-      n_debug("mtcsport.c replaceFndecl 11 主机的内建函数 复制函数声明 :%p %s fncode:%d\n",
-            decl,IDENTIFIER_POINTER(DECL_NAME(decl)),code);
+     // n_debug("mtcsport.c replaceFndecl 11 主机的内建函数 复制函数声明 :%p %s fncode:%d\n",
+          //  decl,IDENTIFIER_POINTER(DECL_NAME(decl)),code);
       if(decl==fndecl){
          tree mtcsBuiltFn = mtcs_tree_builtin_decl_explicit(mtcsTree,code);
          n_debug("mtcsport.c replaceFndecl 22 主机的内建函数:%p %s mtcsBuiltFn mode:%d\n",
                mtcsBuiltFn,IDENTIFIER_POINTER(DECL_NAME(mtcsBuiltFn)),DECL_MODE(mtcsBuiltFn));
          insert_decl_map (id, fndecl, mtcsBuiltFn);
+         insertHost(id, mtcsBuiltFn,fndecl);
          return mtcsBuiltFn;
       }
       newfndecl = copy_node (fndecl);
-      insert_decl_map (id, fndecl, newfndecl);
    }else if(mtcsFuncType!=MTCS_FUNC_NOT){ //如果不进这里 decl的function会变成空的
-      n_debug("mtcsport.c replaceFndecl 33 是一个MTCS函数 不改变函数声明:%p %s\n",fndecl,IDENTIFIER_POINTER(DECL_NAME(fndecl)));
+     // n_debug("mtcsport.c replaceFndecl 33 是一个MTCS函数 不改变函数声明:%p %s\n",fndecl,IDENTIFIER_POINTER(DECL_NAME(fndecl)));
       newfndecl = fndecl;
-      insert_decl_map (id, fndecl, newfndecl);
    }else{
       newfndecl = copy_node (fndecl);
-      insert_decl_map (id, fndecl, newfndecl);
    }
+   insert_decl_map (id, fndecl, newfndecl);
+   insertHost(id, newfndecl,fndecl);
 
    tree newParamList =NULL_TREE;
    tree param;
    /* Remap the parameters and result and return them to the caller.  */
    for (param = DECL_ARGUMENTS (fndecl); param; param = DECL_CHAIN (param)){
-      n_debug("mtcsport.c replaceFndecl 44 map参数开始 old param fndel mode:%d\n",DECL_MODE(fndecl));
-      tree type=TREE_TYPE(param);
       tree newParam = remapDecl(self,param, id);
+      n_debug("mtcsport.c replaceFndecl 44 map参数开始 old param fndel mode:%d 原param:%p 新:%p\n",
+            DECL_MODE(fndecl),param,newParam);
       DECL_ARG_TYPE(newParam)=TREE_TYPE(newParam);
       DECL_ABSTRACT_ORIGIN (newParam)=NULL_TREE;
       newParamList = chainon (newParamList, newParam);
@@ -1951,7 +2045,7 @@ static tree replaceFndecl(MtcsPort *self, tree fndecl,copy_body_data *id)
 
    tree fnType=TREE_TYPE(fndecl);
    tree newFnType=remapType(self,fnType,id);//remapFunctionType(self,fnType,id);
-   n_debug("mtcsport.c replaceFndecl 66 设置了新的函数类型 old:%p new:%p\n",fnType,newFnType);
+   n_debug("mtcsport.c replaceFndecl 66 设置了新的函数类型 old:%p new:%p newfndecl:%p\n",fnType,newFnType,newfndecl);
    TREE_TYPE(newfndecl)=newFnType;
 
    //替换主机的mode
@@ -1967,16 +2061,7 @@ static tree replaceFndecl(MtcsPort *self, tree fndecl,copy_body_data *id)
 
    n_debug("mtcsport.c replaceFndecl 77 newfndecl:%p fndel:%p %d %d rtl:%p\n",newfndecl, fndecl,
          fd.built_in_class,fd.function_code,newfndecl->decl_with_rtl.rtl);
-   test_print_tree(self,newfndecl,FALSE);
-
-
-//   fprintf(stderr,"主机到设备了函数声明 11 DECL_RESULT (fn)\n");
-//   aet_print_tree(DECL_RESULT (fndecl));
-//   fprintf(stderr,"主机到设备了函数声明 11 DECL_ARGUMENTS (fn)\n");
-//   aet_print_tree(DECL_ARGUMENTS (fndecl));
-   //遍历bb块中的gimple中的树的DECL_MODE和TYPE_MODE 并替换
    return newfndecl;
-
 }
 
 static tree copy_tree (MtcsPort *self,tree t,copy_body_data *id)
@@ -2179,10 +2264,6 @@ static void printfAssign(MtcsPort *self,gimple *gs)
    tree rhs3=gimple_assign_rhs3 (assignStmt);
    n_debug("mtcsport.c printfAssign 00 基本情况\n");
    aet_print_gimple(gs);
-
-//   test_print_tree(self,lhs,FALSE);
-//   test_print_tree(self,rhs1,FALSE);
-//   test_print_tree(self,rhs2,FALSE);
    int n =gimple_num_ops (gs);
    int i;
    for(i=0;i<n;i++){
@@ -2256,23 +2337,21 @@ static void replaceASSIGN(MtcsPort *self,struct function *fun,gimple *gs,copy_bo
     tree rhs1=gimple_assign_rhs1 (assignStmt);
     tree rhs2=gimple_assign_rhs2 (assignStmt);
     tree rhs3=gimple_assign_rhs3 (assignStmt);
-    //n_debug("mtcsport.c replaceASSIGN 00 替换前的 gs:%p fun:%p cfun:%p\n",assignStmt,fun,cfun);
+    n_debug("mtcsport.c replaceASSIGN 00 替换前的 gs:%p fun:%p cfun:%p\n",assignStmt,fun,cfun);
     //printfAssign(self,gs);
     if(lhs){
-       checkLhs(lhs);
+       //checkLhs(lhs);
        tree newLhs=copy_tree(self,lhs,id);
-      // n_debug("mtcsport.c replaceASSIGN 11 检查新的lhs--- newLhs:%p type:%p\n",newLhs,TREE_TYPE(newLhs));
-       checkLhs(newLhs);
+      // n_debug("mtcsport.c replaceASSIGN 11 old:%p newLhs:%p type:%p\n",lhs,newLhs,TREE_TYPE(newLhs));
+       //checkLhs(newLhs);
        gimple_assign_set_lhs(assignStmt,newLhs);
        update_stmt_fn (fun,gs);
     }
 
     //n_debug("mtcsport.c replaceASSIGN 22 替换lhs后的情况 gs\n");
-    //printfAssign(self,gs);
-
     if(rhs1){
-       //n_debug("mtcsport.c replaceASSIGN 22aa 替换lhs后的情况 rhs1\n");
        tree newRhs1=copy_tree(self,rhs1,id);
+       //n_debug("mtcsport.c replaceASSIGN 22aa 替换lhs后的情况 old:%p new:%p\n",rhs1,newRhs1);
        gimple_assign_set_rhs1(assignStmt,newRhs1);
        update_stmt_fn (fun,gs);
     }
@@ -2333,6 +2412,8 @@ static void replaceCALL(MtcsPort *self,gimple *gs,copy_body_data *id)
       if(new_lhs && DECL_P (new_lhs)){
          DECL_ABSTRACT_ORIGIN (new_lhs)=NULL_TREE;//清除老的声明
       }
+      n_debug("mtcsport.c replaceCall 00aa 老的lhs:%p 新的lhs:%p\n",lhs,new_lhs);
+
       gimple_call_set_lhs(callStmt,new_lhs);
    }
    tree fntype=gimple_call_fntype (callStmt);
@@ -2356,8 +2437,10 @@ static void replaceCALL(MtcsPort *self,gimple *gs,copy_body_data *id)
    const unsigned argCount = gimple_call_num_args (callStmt);
    for (unsigned i = 0; i < argCount; ++i){
       tree t = gimple_call_arg (callStmt, i);
-      n_debug("mtcsport.c replaceCall 33 参数--- t:%p callStmt:%p\n",t);
+      n_debug("mtcsport.c replaceCall 33 参数--- t:%p callStmt:%p\n",t,callStmt);
       tree new_arg=copy_tree(self,t,id);
+      n_debug("mtcsport.c replaceCall 33aa 参数--- t:%p new_arg:%p\n",t,new_arg);
+
       gimple_call_set_arg(callStmt,i,new_arg);
    }
 }
@@ -2451,16 +2534,13 @@ static void replaceGimple(MtcsPort *self,struct function *fun,basic_block bb,gim
       //extend gimple
       case GIMPLE_ERROR_MARK:
          //extend gimple
-         fprintf(stderr,"没有tree GIMPLE_ERROR_MARK code:%d name:%s\n",code,gimple_code_name[code]);
          return;
       case GIMPLE_RESX:
       case GIMPLE_EH_DISPATCH:
          //extend gimple_statement_eh_ctrl extend gimple
-         fprintf(stderr,"没有tree GIMPLE_RESX GIMPLE_EH_DISPATCH code:%d name:%s\n",code,gimple_code_name[code]);
          return;
       case GIMPLE_WITH_CLEANUP_EXPR:
          //extend gimple_statement_wce extend gimple
-         fprintf(stderr,"没有tree GIMPLE_WITH_CLEANUP_EXPR code:%d name:%s\n",code,gimple_code_name[code]);
          return;
       case GIMPLE_OMP_STRUCTURED_BLOCK:
       case GIMPLE_OMP_FOR:
@@ -2592,99 +2672,70 @@ static void portFuncAndBasickBlock(MtcsPort *self)
    MtcsRTL *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
    MtcsTree *mtcsTree=mtcs_target_get_tree(mtcsTarget);
 
-   copy_body_data id;
-   hash_map<tree, tree> decl_map;
-
-   memset (&id, 0, sizeof (id));
-   id.decl_map = &decl_map;
-   id.copy_decl = mtcs_copy_decl_no_change;
-   id.transform_call_graph_edges = CB_CGE_DUPLICATE;
-   id.transform_new_cfg = false;
-   id.transform_return_to_modify = false;
-   id.transform_parameter = true;
-
-   /* Make sure not to unshare trees behind the front-end's back
-   since front-end specific mechanisms may rely on sharing.  */
-   id.regimplify = false;
-   id.do_not_unshare = true;
-   id.do_not_fold = true;
-
-   /* We're not inside any EH region.  */
-   id.eh_lp_nr = 0;
-
-   insert_decl_map (&id, get_identifier (MTCS_CLONES),
-         mtcs_tree_build_int_cst/*!build_int_cst*/(mtcsTree,
-               mtcs_long_long_unsigned_type_node,(unsigned long long)self));
+   copy_body_data *id = (copy_body_data *)self->h2dData;
    edge_iterator ei;
    struct cgraph_node *cnode;
    FOR_EACH_FUNCTION (cnode){
       tree fndecl=cnode->decl;
-      id.src_fn = fndecl;
-      id.dst_fn = fndecl;
-      id.src_cfun = DECL_STRUCT_FUNCTION (fndecl);
+      id->src_fn = fndecl;
+      id->dst_fn = fndecl;
+      id->src_cfun = DECL_STRUCT_FUNCTION (fndecl);
       n_debug("mtcsport.c portFuncAndBasickBlock 00 %s fndecl:%p %s cnode:%p use:%d decl_preserve_p:%d\n",
-            function_name(id.src_cfun ),fndecl,IDENTIFIER_POINTER(DECL_NAME(fndecl)),cnode,TREE_USED (fndecl),DECL_PRESERVE_P (fndecl));
-      mtcs_func_push_cfun(mtcsFunc,id.src_cfun);
-      n_debug("mtcsport.c portFuncAndBasickBlock 11 替换函数声明:cnode:%p fndec:%p %s node:%p function:%p 本地变量数量:%d\n",
-            cnode,fndecl,IDENTIFIER_POINTER(DECL_NAME(fndecl)),fndecl->decl_with_vis.symtab_node,id.src_cfun,
-            id.src_cfun?vec_safe_length (id.src_cfun->local_decls):0);
+            function_name(id->src_cfun ),fndecl,IDENTIFIER_POINTER(DECL_NAME(fndecl)),cnode,TREE_USED (fndecl),DECL_PRESERVE_P (fndecl));
+      mtcs_func_push_cfun(mtcsFunc,id->src_cfun);
+//      n_debug("mtcsport.c portFuncAndBasickBlock 11 替换函数声明:cnode:%p fndec:%p %s node:%p function:%p 本地变量数量:%d\n",
+//            cnode,fndecl,IDENTIFIER_POINTER(DECL_NAME(fndecl)),fndecl->decl_with_vis.symtab_node,id->src_cfun,
+//            id->src_cfun?vec_safe_length (id->src_cfun->local_decls):0);
       MtcsFuncType mtcsFuncType = mtcs_info_get_func_type(fndecl);
-      n_debug("mtcsport.c portFuncAndBasickBlock 22 mtcsFuncType:%d\n",mtcsFuncType);
-      aet_print_tree(fndecl);
-
+      //n_debug("mtcsport.c portFuncAndBasickBlock 22 mtcsFuncType:%d\n",mtcsFuncType);
       mtcs_rtl_set_decl_rtl/*!SET_DECL_RTL*/(mtcsRTL,fndecl, NULL);//清除主机中生成的RTL
-      tree newdecl= replaceFndecl(self,fndecl,&id);
-      n_debug("mtcsport.c portFuncAndBasickBlock 33 fndecl:%p %s cnode:%p use:%d decl_preserve_p:%d\n",
-            newdecl,IDENTIFIER_POINTER(DECL_NAME(newdecl)),cnode,TREE_USED (newdecl),DECL_PRESERVE_P (newdecl));
+      tree newdecl= replaceFndecl(self,fndecl,id);
+      //n_debug("mtcsport.c portFuncAndBasickBlock 33 fndecl:%p %s cnode:%p use:%d decl_preserve_p:%d\n",
+      //      newdecl,IDENTIFIER_POINTER(DECL_NAME(newdecl)),cnode,TREE_USED (newdecl),DECL_PRESERVE_P (newdecl));
       cnode->decl=newdecl;
       newdecl->decl_with_vis.symtab_node= cnode;
       mtcs_func_pop_cfun(mtcsFunc);
       mtcsFuncType = mtcs_info_get_func_type(fndecl);
 
-      n_debug("mtcsport.c portFuncAndBasickBlock 44 mtcsFuncType:%d %p 老:fndecl:%p rtl:%p  新的fndecl:%p rtl:%p\n",
-            mtcsFuncType,DECL_STRUCT_FUNCTION (newdecl),fndecl,
-            fndecl->decl_with_rtl.rtl,newdecl,newdecl->decl_with_rtl.rtl);
+//      n_debug("mtcsport.c portFuncAndBasickBlock 44 mtcsFuncType:%d %p 老:fndecl:%p rtl:%p  新的fndecl:%p rtl:%p\n",
+//            mtcsFuncType,DECL_STRUCT_FUNCTION (newdecl),fndecl,
+//            fndecl->decl_with_rtl.rtl,newdecl,newdecl->decl_with_rtl.rtl);
 
-      if(id.src_cfun)
-        add_local_variables(self,id.src_cfun,&id);
+      if(id->src_cfun)
+        add_local_variables(self,id->src_cfun,id);
    }
 
    FOR_EACH_FUNCTION (cnode){
       tree fndecl=cnode->decl;
-      id.src_fn = fndecl;
-      id.dst_fn = fndecl;
-      id.src_cfun = DECL_STRUCT_FUNCTION (fndecl);
-      mtcs_func_push_cfun(mtcsFunc,id.src_cfun);
+      id->src_fn = fndecl;
+      id->dst_fn = fndecl;
+      id->src_cfun = DECL_STRUCT_FUNCTION (fndecl);
+      mtcs_func_push_cfun(mtcsFunc,id->src_cfun);
       basic_block bb;
-      struct function *nodeFun=id.src_cfun;
-      n_debug("mtcsport.c  portFuncAndBasickBlock 44 替换 %s gimple cnode:%p fndec:%p self:%p function:%p\n",
-            function_name(id.src_cfun ),cnode,fndecl,self,nodeFun);
+      struct function *nodeFun=id->src_cfun;
+//      n_debug("mtcsport.c  portFuncAndBasickBlock 44 替换 %s gimple cnode:%p fndec:%p self:%p function:%p\n",
+//            function_name(id->src_cfun ),cnode,fndecl,self,nodeFun);
 
       if(!nodeFun){
          mtcs_func_pop_cfun(mtcsFunc);
          continue;
       }
 
-      if(id.src_cfun){
-         int len = vec_safe_length (id.src_cfun->local_decls);
-         n_debug("mtcsport.c  portFuncAndBasickBlock 55 替换gimple cnode 本地变量:%d id.src_cfun:%p fndecl:%p\n",len,id.src_cfun,fndecl);
-      }
-
       FOR_EACH_BB_FN (bb, nodeFun){
          gimple_stmt_iterator gsi, seq_gsi;
          for (gsi = gsi_start_bb (bb); !gsi_end_p (gsi); gsi_next (&gsi)){
             gimple *stmt = gsi_stmt (gsi);
-            n_debug("mtcsport.c  portFuncAndBasickBlock 66 替换 %s gimple 开始 stmt:%p\n",function_name(id.src_cfun ),stmt);
+            n_debug("mtcsport.c  portFuncAndBasickBlock 66 替换 %s gimple 开始 stmt:%p\n",function_name(id->src_cfun ),stmt);
             aet_print_gimple(stmt);
-            printDef(self,id.src_cfun,TRUE);
-            replaceGimple(self,nodeFun,bb,stmt,&id);
-            n_debug("mtcsport.c  portFuncAndBasickBlock 77 替换 %s gimple 结束 stmt:%p\n",function_name(id.src_cfun ),stmt);
-            printDef(self,id.src_cfun,FALSE);
-            aet_print_gimple(stmt);
+            //printDef(self,id->src_cfun,TRUE);
+            replaceGimple(self,nodeFun,bb,stmt,id);
+            //n_debug("mtcsport.c  portFuncAndBasickBlock 77 替换 %s gimple 结束 stmt:%p\n",function_name(id->src_cfun ),stmt);
+           // printDef(self,id->src_cfun,FALSE);
+            //aet_print_gimple(stmt);
             location_t loc = gimple_location (stmt);
             tree oldBlock = LOCATION_BLOCK (loc);
             tree newBlock=DECL_INITIAL (nodeFun->decl);
-            n_debug("mtcsport.c  portFuncAndBasickBlock 88 stmt:%p oldBlock:%p newBlock:%p loc:%ld\n",stmt,oldBlock,newBlock,loc);
+            //n_debug("mtcsport.c  portFuncAndBasickBlock 88 stmt:%p oldBlock:%p newBlock:%p loc:%ld\n",stmt,oldBlock,newBlock,loc);
             //重要
             if(oldBlock && oldBlock!=newBlock){
                location_t newloc=set_block(loc,newBlock);
@@ -2696,7 +2747,6 @@ static void portFuncAndBasickBlock(MtcsPort *self)
          }
 
          edge old_edge;
-
          /* Use the indices from the original blocks to create edges for the
             new ones.  */
          FOR_EACH_EDGE (old_edge, ei, bb->succs){
@@ -2731,10 +2781,8 @@ static void portFuncAndBasickBlock(MtcsPort *self)
                tree Ti = PHI_ARG_DEF (phi,e->dest_idx);
                n_debug("mtcsport.c 替换 gimple_phi 00 %p %s\n",result,function_name(nodeFun));
                aet_print_gimple(phi);
-               aet_print_tree(result);
-               aet_print_tree(Ti);
                if(result){
-                  tree newResult=copy_tree(self,result,&id);
+                  tree newResult=copy_tree(self,result,id);
                   gimple_phi_set_result(phi,newResult);
                   n_debug("mtcsport.c 替换 gimple_phi 11 %p %s\n",result,function_name(nodeFun));
                }
@@ -2756,7 +2804,7 @@ static void portFuncAndBasickBlock(MtcsPort *self)
                }
                }
                */
-               tree newResult=copy_tree(self,Ti,&id);
+               tree newResult=copy_tree(self,Ti,id);
                SET_PHI_ARG_DEF(phi,e->dest_idx,newResult);
             }
          }
@@ -2767,23 +2815,26 @@ static void portFuncAndBasickBlock(MtcsPort *self)
    }// end    FOR_EACH_FUNCTION (cnode){
 
    //替换全局变量
-   id.src_fn = NULL;
-   id.dst_fn = NULL;
+   id->src_fn = NULL;
+   id->dst_fn = NULL;
    varpool_node *vnode;
    FOR_EACH_VARIABLE (vnode){
       varpool_node *node = vnode->decl->decl_with_vis.symtab_node;
       tree decl = vnode->decl;
-      n_debug("mtcsport.c portFuncAndBasickBlock 103aa\n");
-      aet_print_tree(decl);
-      tree newdecl = remapDecl(self,decl, &id);
+
+      gcc_checking_assert (!TREE_ASM_WRITTEN (decl) && VAR_P (decl) && !DECL_HAS_VALUE_EXPR_P (decl));
+
+      tree newdecl = remapDecl(self,decl, id);
       vnode->decl = newdecl;
       vnode->decl->decl_with_vis.symtab_node = node;
       n_debug("mtcsport.c portFuncAndBasickBlock 103 全局变量 vnode:%p var:%p %s node:%p force_output:%d rtl:%p\n",
-            vnode,vnode->decl,IDENTIFIER_POINTER(DECL_NAME(vnode->decl)),node,vnode->force_output,newdecl->decl_with_rtl.rtl);
+            vnode,vnode->decl,IDENTIFIER_POINTER(DECL_NAME(vnode->decl)),
+            node,vnode->force_output,newdecl->decl_with_rtl.rtl);
+
       tree init = DECL_INITIAL(vnode->decl);
       if(init){
          n_debug("mtcsport.c  portFuncAndBasickBlock 104 全局变量 有初始化 decl:%p node:%p\n",vnode->decl,node);
-         tree newInit=copy_tree(self,init,&id);
+         tree newInit=copy_tree(self,init,id);
          DECL_INITIAL(vnode->decl) = newInit;
       }
       int newalign = TYPE_ALIGN(TREE_TYPE(newdecl));
@@ -2866,6 +2917,9 @@ static void printNodeBB(struct cgraph_node *cnode)
    nodeFun = DECL_STRUCT_FUNCTION (fndecl);
    if(!nodeFun)
       return;
+   char *n= cnode->name();
+   if(!strstr(n,"fused_false_false"))
+      return;
    n_debug("mtcsport.c printNodeBB 00 开始 name:%s nodeFun:%p cfun:%p\n",cnode->name(),nodeFun,cfun);
    basic_block bb;
    FOR_EACH_BB_FN (bb, nodeFun){
@@ -2895,18 +2949,10 @@ static void printNode()
  */
 void mtcs_port_port(MtcsPort *self)
 {
-   printNode();
+   //printNode();
    self->hostToDevice = TRUE;//从主机的tree移到设备
    portFuncAndBasickBlock(self);
    self->hostToDevice = FALSE;
-}
-
-MtcsPort *mtcs_port_new(MtcsMode *mtcsMode)
-{
-   MtcsPort *self = n_slice_alloc0 (sizeof(MtcsPort));
-   mtcs_component_set_mode((MtcsComponent *)self,mtcsMode);
-   mtcsPortInit(self);
-   return self;
 }
 
 static void  convertTree(MtcsPort *self,tree *convTree,int count,nboolean h2d)
@@ -2921,40 +2967,25 @@ static void  convertTree(MtcsPort *self,tree *convTree,int count,nboolean h2d)
    }
    self->hostToDevice = h2d;
    mtcsTree->mtcsBackupRestore.restore(&mtcsTree->mtcsBackupRestore);//恢复主机的global_trees
-   n_debug("mtcs_port_host_to_device 00 --- haveBackup:%d hostTree:%p\n",mtcsTree->haveBackup,convTree);
-   copy_body_data id;
-   hash_map<tree, tree> decl_map;
-   memset (&id, 0, sizeof (id));
-   id.decl_map = &decl_map;
-   id.copy_decl = mtcs_copy_decl_no_change;
-   id.transform_call_graph_edges = CB_CGE_DUPLICATE;
-   id.transform_new_cfg = false;
-   id.transform_return_to_modify = false;
-   id.transform_parameter = true;
+   n_debug("mtcs_port_host_to_device 00 --- haveBackup:%d hostTree:%p h2d:%d\n",mtcsTree->haveBackup,convTree,h2d);
+   copy_body_data *id = (copy_body_data *)self->h2dData;
 
-   id.src_fn = current_function_decl;
-   id.dst_fn = current_function_decl;
-   id.src_cfun = DECL_STRUCT_FUNCTION (current_function_decl);
-
-   /* Make sure not to unshare trees behind the front-end's back
-   since front-end specific mechanisms may rely on sharing.  */
-   id.regimplify = false;
-   id.do_not_unshare = true;
-   id.do_not_fold = true;
-   /* We're not inside any EH region.  */
-   id.eh_lp_nr = 0;
-   insert_decl_map (&id, get_identifier (MTCS_CLONES),
-         mtcs_tree_build_int_cst/*!build_int_cst*/(mtcsTree,
-               mtcs_long_long_unsigned_type_node,(unsigned long long)self));
-
+   id->src_fn = current_function_decl;
+   id->dst_fn = current_function_decl;
+   id->src_cfun = DECL_STRUCT_FUNCTION (current_function_decl);
    for(int i=0;i<count;i++){
       tree t = convTree[i];
-      walk_tree (&t, mtcs_copy_tree_body_r, &id, NULL);
+      walk_tree (&t, mtcs_copy_tree_body_r, id, NULL);
       convTree[i] = t;
    }
    mtcsTree->mtcsBackupRestore.backup(&mtcsTree->mtcsBackupRestore);//备份设备的tree覆盖主机的global_trees
 }
 
+/**
+ * 主机转为设备
+ * convTree 等待转化的tree
+ * count 需要转化的tree个数
+ */
 void  mtcs_port_host_to_device(MtcsPort *self,tree *convTree,int count)
 {
    convertTree(self,convTree,count,TRUE);
@@ -2974,12 +3005,12 @@ void  mtcs_port_device_to_host(MtcsPort *self,tree *convTree,int count)
    convertTree(self,convTree,count,FALSE);
 }
 
-tree  mtcs_port_device_to_device(MtcsPort *self,tree convTree)
+MtcsPort *mtcs_port_new(MtcsMode *mtcsMode)
 {
-   if(!convTree)
-      return NULL_TREE;
-   tree ts[1]={convTree};
-   mtcs_port_device_to_host(self,ts,1);
-   return ts[0];
+   MtcsPort *self = n_slice_alloc0 (sizeof(MtcsPort));
+   mtcs_component_set_mode((MtcsComponent *)self,mtcsMode);
+   mtcsPortInit(self);
+   return self;
 }
+
 

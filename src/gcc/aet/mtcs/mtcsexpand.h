@@ -18,7 +18,6 @@
  * AET was originally developed  by the onlineaet@163.com
  */
 
-
 #ifndef __GCC_MTCS_EXPAND__
 #define __GCC_MTCS_EXPAND__
 
@@ -27,29 +26,28 @@
 #include "mtcscomponent.h"
 #include "mtcspass.h"
 
-
 typedef struct _StackVar  StackVar;
 struct _StackVar
 {
-    /* The Variable.  */
-      tree decl;
+   /* The Variable.  */
+   tree decl;
 
-      /* Initially, the size of the variable.  Later, the size of the partition,
-         if this variable becomes it's partition's representative.  */
-      poly_uint64 size;
+   /* Initially, the size of the variable.  Later, the size of the partition,
+   if this variable becomes it's partition's representative.  */
+   poly_uint64 size;
 
-      /* The *byte* alignment required for this variable.  Or as, with the
-         size, the alignment for this partition.  */
-      unsigned int alignb;
+   /* The *byte* alignment required for this variable.  Or as, with the
+   size, the alignment for this partition.  */
+   unsigned int alignb;
 
-      /* The partition representative.  */
-      size_t representative;
+   /* The partition representative.  */
+   size_t representative;
 
-      /* The next stack variable in the partition, or EOC.  */
-      size_t next;
+   /* The next stack variable in the partition, or EOC.  */
+   size_t next;
 
-      /* The numbers of conflicting stack variables.  */
-      bitmap conflicts;
+   /* The numbers of conflicting stack variables.  */
+   bitmap conflicts;
 };
 
 //原型 cfgexpand.cc
@@ -81,7 +79,6 @@ struct _MtcsExpand
     hash_map<tree, tree> *deep_ter_debug_map;
     //原型 lab_rtx_for_bb cfgexpand.cc
     hash_map<basic_block, rtx_code_label *> *lab_rtx_for_bb;
-
 };
 
 MtcsExpand *mtcs_expand_new(MtcsMode *mtcsMode);

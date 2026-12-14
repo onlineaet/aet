@@ -80,5 +80,6 @@ char                 *class_util_get_return_type_name (tree fndecl);
  * 对应的代码：obj->unref()
  */
 tree                  class_util_build_unref_call(location_t loc, tree decl);
+tree                  class_util_build_unref_call_for_device(location_t loc, tree decl);
 
 #endif /* ! GCC_C_AET_H */

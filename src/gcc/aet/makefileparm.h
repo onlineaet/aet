@@ -33,9 +33,12 @@ struct _MakefileParm
 	char     *objectFile;//.o文件
 	//2025-11-08 在本单元编译将结束时，编译加入的文件 compileFileName 取 compileFileName的内容
 	//加入到cpp_buffer中，追加编译，现在用在泛型块的编译上 compileFileName = _block_func__0.o
-	char *compileFileName;
+	char *genericBlockFile;
+   char *functableFile;
+
 	nboolean insertBlockFunc;
    char *gccRootPath;
+   nboolean insertIfaceAClassImpl;//实现iface的Iface.class
 
 };
 
@@ -49,7 +52,8 @@ void           makefile_parm_insert_block_func_codes(MakefileParm *self);
 //获取aet include路径
 const char    *makefile_parm_get_aet_include_path(MakefileParm *self);
 char          *makefile_parm_get_aetprog(MakefileParm *self);
-
+void           makefile_parm_insert_iface_aclass_impl(MakefileParm *self);
+char          *makefile_parm_get_block_file(MakefileParm *self);
 #endif
 
 

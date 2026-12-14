@@ -17,6 +17,7 @@
  * If not see <http://www.gnu.org/licenses/>.
  * AET was originally developed  by the onlineaet@163.com
  */
+
 #ifndef __GCC_MTCS_GEN__
 #define __GCC_MTCS_GEN__
 
@@ -37,7 +38,6 @@ struct _MtcsGen{
    char *cFile;
    char *hFile;
 };
-
 
 //原型 init_predicate_table (void) gensupport.cc
 MtcsGen *mtcs_gen_get();

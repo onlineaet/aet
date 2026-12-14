@@ -290,6 +290,7 @@ void     aet_print_declarator_from(struct c_declarator *declarator,char *file,ch
       }
       if(kind == cdk_id){
          printf("declarator 打印 id: %d %s\n",count,IDENTIFIER_POINTER(id));
+         aet_print_location(temp->id_loc);
       }
       temp = temp->declarator;
       count++;

@@ -132,7 +132,7 @@ static edge split_block_1 (MtcsCfgContext *self,basic_block bb, void *i)
 
    if (!mtcsCfgState->split_block)
       internal_error ("%s does not support split_block", mtcsCfgState->name);
-   n_debug("mtcscfgcontext.c split_block_1 00 aa bb:%p %d\n",bb,bb->index);
+   n_debug("mtcscfgcontext.c split_block_1 00 aa bb:%p %d state:%s\n",bb,bb->index,mtcsCfgState->name);
    test_rtl_verify_edges(bb);
    new_bb = mtcsCfgState->split_block(mtcsCfgState,bb, i);
    if (!new_bb)
@@ -1579,6 +1579,13 @@ static void mtcsCfgContextInit(MtcsCfgContext *self)
    self->mtcsCfgRtlState = NULL;
    self->mtcsCfgLayoutState =NULL;
    mtcs_cfg_context_change_gimple_state(self);
+}
+
+/* Creates an empty basic block just after basic block AFTER.  */
+//原型 create_empty_bb cfghooks.h cfghooks.cc
+basic_block mtcs_cfg_context_create_empty_bb (MtcsCfgContext *self,basic_block after)
+{
+  return create_basic_block_1(self,NULL, NULL, after);
 }
 
 MtcsCfgContext *mtcs_cfg_context_new(MtcsMode *mtcsMode)

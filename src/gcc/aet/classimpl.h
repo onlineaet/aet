@@ -42,6 +42,7 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #include "aetexpr.h"
 #include "selectfield.h"
 #include "aetparser.h"
+#include "mtcsclass.h"
 
 
 typedef struct _ClassImpl ClassImpl;
@@ -63,6 +64,8 @@ struct _ClassImpl
    AetExpr      *aetExpr;
    ImplicitlyCall *implicitlyCall;
    CmpRefOpt      *cmpRefOpt;
+   MtcsClass      *mtcsClass;
+
    int nest;
    nboolean isConstructor;
    int readyEnd;
@@ -80,8 +83,20 @@ struct _ClassImpl
    }compileTime;
 
    location_t implEndLoc;//impl{};中的分号位置
+   location_t implBraceLoc; //impl{}中的右大括号
    int semicolonCount;//有几个分号
    GenericModel *currentFuncModel;//当前泛型函数的泛型模型
+
+   //本编译单元有多少个类的实现，最终记录到.section .aetprog,
+   struct{
+      char *sysName[20];
+      int count;
+   }compileClass;
+
+   struct{
+     c_token tokens[30];
+     int count;
+   }backTokens;
 };
 
 ClassImpl    *class_impl_get();
@@ -93,7 +108,7 @@ struct c_expr class_impl_replace_func_id(ClassImpl *self,struct c_expr expr,vec<
 tree          class_impl_build_function_call_vec(ClassImpl *self,location_t loc, vec<location_t> arg_loc,
                           tree function, vec<tree, va_gc> *params, vec<tree, va_gc> *origtypes,
                           SelectFunc *selectFunc,GenericModel **defineGenModel);
-void           class_impl_end_function(ClassImpl *self,nboolean canChangeFuncName);
+void           class_impl_ready_function_define(ClassImpl *self,nboolean canChangeFuncName);
 nboolean       class_impl_start_function(ClassImpl *self,struct c_declspecs *specs,struct c_declarator *declarator,
                     nboolean isFuncGeneric,location_t loc,nboolean havePermission,ClassPermissionType permission);
 void           class_impl_nest_op (ClassImpl *self,bool add);
@@ -159,6 +174,8 @@ tree           class_impl_push_parm_decl(ClassImpl *self,const struct c_parm *pa
 nboolean       class_impl_can_global(ClassImpl *self,tree fndecl);
 
 void           class_impl_add_static_to_declspecs(ClassImpl *self,location_t loc,struct c_declspecs *specs);
+void           class_impl_restore_token(ClassImpl *self);
+void           class_impl_complete_class_impl(ClassImpl *self);
 
 #endif
 

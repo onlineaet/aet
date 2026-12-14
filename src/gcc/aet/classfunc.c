@@ -79,10 +79,11 @@ static void classFuncInit(ClassFunc *self)
    self->isMtcsFunc = FALSE;
    self->fromInterface = FALSE;
    self->isDivide=FALSE;
+   self->artificial = FALSE;
+   self->staticFromClass=FALSE;
    int i;
    for(i=0;i<50;i++)
       self->parmsGenModel[i]=NULL;
-
 }
 
 static tree getValid(ClassFunc *self)
@@ -106,7 +107,6 @@ static tree getRtn(tree value)
 	}
 	return NULL_TREE;
 }
-
 
 nboolean class_func_is_same_but_rtn(ClassFunc *self,ClassFunc *compare,tree readyDecl)
 {
@@ -149,17 +149,6 @@ static nboolean checkRtn(ClassFunc *self)
       return FALSE;
    }
    return TRUE;
-}
-
-nboolean class_func_set_decl(ClassFunc *self,tree decl,enum func_from_code code)
-{
-	if(code==STRUCT_DECL){
-		self->fieldDecl=decl;
-	}else if(code==CLASS_IMPL_DEFINE){
-		self->fromImplDefine=decl;
-	}
-	class_func_set_mtcs_info(self,DECL_SOURCE_LOCATION(decl),decl);
-	return checkRtn(self);
 }
 
 static nboolean compareGeneric(GenericModel *srcGen,tree args,int order)
@@ -394,12 +383,12 @@ nboolean    class_func_have_query_param(ClassFunc *self)
 
 nboolean    class_func_have_generic_class_parm(ClassFunc *self)
 {
-	return self->isGenericParmFunc;
+   return self->isGenericParmFunc;
 }
 
 void   class_func_set_final(ClassFunc *self,nboolean isFinal)
 {
-	   self->isFinal=isFinal;
+   self->isFinal=isFinal;
 }
 
 nboolean    class_func_is_abstract(ClassFunc *self)
@@ -420,8 +409,9 @@ nboolean  class_func_have_super(ClassFunc *self)
    if(!strcmp(self->className->userName,AET_ROOT_OBJECT) && !strcmp(self->orgiName,"getClass"))
       return FALSE;
    if(!self->isCtor /*&& !self->isAbstract*/
-         &&!self->isFinalized && !self->isUnref
-         && !class_func_is_interface_reserve(self)){
+         && !self->isFinalized && !self->isUnref
+         && strcmp(self->orgiName,"ref")
+         && strcmp(self->orgiName,"unref")){
       return TRUE;
    }
    return FALSE;
@@ -448,27 +438,22 @@ nboolean    class_func_is_protected(ClassFunc *self)
 
 nboolean    class_func_is_private(ClassFunc *self)
 {
-	   if(self==NULL)
-		   return FALSE;
-	   return self->permission==CLASS_PERMISSION_PRIVATE;
-}
-
-/**
- * 是不是接口保留的方法名。
- * 在class_parser.c中加入接口的两个方法是 ref和unref具体名字见下:
- */
-nboolean    class_func_is_interface_reserve(ClassFunc *self)
-{
    if(self==NULL)
       return FALSE;
-   return (!strcmp(self->orgiName,"ref") || !strcmp(self->orgiName,"unref"));
+   return self->permission==CLASS_PERMISSION_PRIVATE;
+}
+
+void    class_func_set_premession(ClassFunc *self,ClassPermissionType type)
+{
+   if(self==NULL)
+      return;
+   self->permission = type;
 }
 
 nboolean  class_func_is_static(ClassFunc *self)
 {
    return self->isStatic;
 }
-
 
 /**
  * 从类声明(也就是field_decl)的参数中取出genericmodel存入classFunc中的parmsGenModel;
@@ -621,6 +606,8 @@ ClassFunc  *class_func_clone(ClassFunc *self,tree newFieldDecl,char **names,tree
    dest->divideSrc =self->divideSrc;
    dest->className = class_name_clone(className);//所在的class或接口
    dest->parms = self->parms;
+   dest->artificial = self->artificial;
+   dest->staticFromClass = self->staticFromClass;
    return dest;
 }
 
@@ -651,10 +638,10 @@ nboolean    class_func_is_normal(ClassFunc *self)
    if(!self)
       return FALSE;
    return (!self->isAbstract &&
-   !self->isCtor &&
-   !self->isFinalized &&
-   !self->isUnref &&
-   !self->isMtcsFunc);
+            !self->isCtor &&
+            !self->isFinalized &&
+            !self->isUnref &&
+            !self->isMtcsFunc);
 }
 
 void class_func_set_end_location(ClassFunc *self,location_t endLoc)
@@ -698,25 +685,13 @@ static void addMiiAttribute(ClassFunc *func,tree fndecl)
          class_func_get_mtcs_type(func) == MTCS_FUNC_DEVICE &&
          !lookup_attribute (MTCS_INTRINSIC_FUNCTION_IMPLEMENTS, DECL_ATTRIBUTES (fndecl))){
       //说明函数已有属性 mii
-//      tree fnImplAtt=lookup_attribute (MTCS_INTRINSIC_FUNCTION_IMPLEMENTS, DECL_ATTRIBUTES (fndecl));
-//      if(fnImplAtt)
-//         return;
       tree miiAtt=  class_info_get_mii_attribute(info);
       gcc_assert(miiAtt);
       tree intrinsic = NULL_TREE;
       tree list = NULL_TREE;
       //classinfo中的属性 __attribute__((mii("cuda","sm_35"))) 复制到函数中
-       int ix=0;
-       for (tree a = TREE_VALUE (miiAtt); a; a = TREE_CHAIN (a)){
-          tree d = TREE_VALUE (a);
-          list=tree_cons (NULL_TREE, d, list);
-          ix++;
-       }
-       if(ix==0){
-          list=tree_cons (NULL_TREE, get_identifier("default"), list);
-          list=tree_cons (NULL_TREE, get_identifier("default"), list);
-       }else if(ix==1){
-          list=tree_cons (NULL_TREE, get_identifier("default"), list);
+       for (tree a = miiAtt; a; a = TREE_CHAIN (a)){
+          list=tree_cons (NULL_TREE, TREE_VALUE(a), list);
        }
        list = nreverse(list);
        intrinsic = build_tree_list (get_identifier(MTCS_INTRINSIC_FUNCTION_IMPLEMENTS),list);
@@ -726,12 +701,6 @@ static void addMiiAttribute(ClassFunc *func,tree fndecl)
        else{
           attrs=chainon (attrs, intrinsic);
        }
-       /*
-       tree mtcs1=lookup_attribute (MTCS_INTRINSIC_FUNCTION_IMPLEMENTS, DECL_ATTRIBUTES (fndecl));
-       printf("测试是不是实现----\n");
-       aet_print_tree(DECL_ATTRIBUTES (fndecl));
-       aet_print_tree(mtcs1);
-       */
    }
 }
 
@@ -818,9 +787,29 @@ static nboolean setMtcsInfo(ClassFunc *self,location_t loc,tree decl,int mtcsFun
    class_func_set_mtcs(self,TRUE);
    class_func_set_mtcs_type(self,(MtcsFuncType)mtcsFuncType);
    addMiiAttribute(self,decl);
-   n_debug("classfunc.c setMtcsInfo 设函数类型 %s\n",mtcs_info_get_mtcs_type_string((MtcsFuncType)mtcsFuncType));
-   if(self->permission!=CLASS_PERMISSION_PRIVATE){ //
-      DECL_ATTRIBUTES (decl) = tree_cons (get_identifier (MTCS_FN_VISIBLE),NULL_TREE, DECL_ATTRIBUTES (decl));
+   n_debug("classfunc.c setMtcsInfo 00 设函数类型:%s %s permission:%d decl:%p\n",self->orgiName,
+         mtcs_info_get_mtcs_type_string((MtcsFuncType)mtcsFuncType),self->permission,decl);
+   //这个属性在targetptxasmout.c中的方法declareFunctionName_cb使用, force_public 依赖 MTCS_FN_VISIBLE
+   if(self->isStatic && self->staticFromClass){
+      //如果函数定义在class中，不可见，并且是私有的。
+      n_debug("classfunc.c setMtcsInfo 11 降级函数:%s %s permission:%d decl:%p\n",self->orgiName,
+            mtcs_info_get_mtcs_type_string((MtcsFuncType)mtcsFuncType),self->permission,decl);
+      gcc_assert(self->fieldDecl==self->fromImplDefine);
+      //把声明从extern或tree_public降为static
+      TREE_PUBLIC(self->fieldDecl) = 0;
+      DECL_EXTERNAL(self->fieldDecl) = 0;
+      TREE_STATIC(self->fieldDecl) = 1;
+      DECL_ATTRIBUTES (decl)=remove_attribute(MTCS_FN_VISIBLE,DECL_ATTRIBUTES (decl));
+   }else{
+      n_debug("classfunc.c setMtcsInfo 22 函数可见性:%s %s permission:%d decl:%p\n",self->orgiName,
+            mtcs_info_get_mtcs_type_string((MtcsFuncType)mtcsFuncType),self->permission,decl);
+      if(self->permission!=CLASS_PERMISSION_PRIVATE){
+         DECL_ATTRIBUTES (decl) = tree_cons (get_identifier (MTCS_FN_VISIBLE),NULL_TREE, DECL_ATTRIBUTES (decl));
+      }else{
+         if(self->isStatic && TREE_PUBLIC(decl))
+            TREE_PUBLIC(decl) = 0;
+         DECL_ATTRIBUTES (decl)=remove_attribute(MTCS_FN_VISIBLE,DECL_ATTRIBUTES (decl));
+      }
    }
    nboolean isFuncGeneric = class_func_is_func_generic(self);
    if(isFuncGeneric){
@@ -832,7 +821,7 @@ static nboolean setMtcsInfo(ClassFunc *self,location_t loc,tree decl,int mtcsFun
    nboolean selfAboutGen = class_mgr_about_generic(class_mgr_get(),className);
    //printf("是不是泛型func xx:%d genParamCount:%d className:%s selfAboutGen:%d\n",isFuncGeneric,genParamCount,sysName,selfAboutGen);
    if(selfAboutGen && genParamCount-1>0){
-      error_at(loc,"核函数或设备函数的不能有泛型参数%qD",decl);
+      error_at(loc,"核函数或设备函数不能有泛型参数%qD",decl);
    }
    if(mtcsFuncType==MTCS_FUNC_KERNEL){
       tree rtn = getRtn(decl);
@@ -874,17 +863,25 @@ nboolean class_func_set_mtcs_info(ClassFunc *self,location_t loc,tree decl)
    int mtcsFuncType = MTCS_FUNC_NOT;
    if(self->fieldDecl){
       mtcsFuncType =getMtcsFuncType(self->fieldDecl,loc);
+      n_debug("class_func_set_mtcs_info 00 %s mtcsFuncType：%d\n",self->mangleFunName,mtcsFuncType);
       if(self->fromImplDefine){
          int defineType =getMtcsFuncType(self->fromImplDefine,loc);
-         if(mtcsFuncType!=defineType && defineType!=MTCS_FUNC_NOT){
-            error_at(loc,"函数声明是:%s,定义是:%s 声明与定义不匹配。",
-                          mtcs_info_get_mtcs_type_string(mtcsFuncType),mtcs_info_get_mtcs_type_string(defineType));
+         if(mtcsFuncType!=defineType){
+            if(self->artificial && self->isCtor){
+               error_at(loc,"缺省的构造函数是主机类型,定义是:%s 声明与定义不匹配。",
+                       mtcs_info_get_mtcs_type_string(defineType));
+            }else{
+               error_at(loc,"函数声明是:%s,定义是:%s 声明与定义不匹配。",
+                             mtcs_info_get_mtcs_type_string(mtcsFuncType),mtcs_info_get_mtcs_type_string(defineType));
+            }
             return FALSE;
          }
       }
    }else{
+      n_debug("class_func_set_mtcs_info 11 %s %d\n",self->mangleFunName,mtcsFuncType);
       mtcsFuncType = getMtcsFuncType(self->fromImplDefine,loc);
    }
+
    return  setMtcsInfo(self,loc,decl,mtcsFuncType);
 }
 
@@ -951,6 +948,70 @@ void class_func_set_mtcs_type(ClassFunc *self,location_t loc,tree allPrefixAttrs
       error_at(loc,"原函数的mtcs类型是:%s,新的类型是:%s 不匹配。",
                     mtcs_info_get_mtcs_type_string(self->mtcsFuncType),mtcs_info_get_mtcs_type_string(type));
    }
+}
+
+nboolean class_func_set_decl(ClassFunc *self,tree decl,enum func_from_code code)
+{
+   if(code==STRUCT_DECL){
+      self->fieldDecl = decl;
+   }else if(code == CLASS_IMPL_DEFINE){
+      self->fromImplDefine = decl;
+   }
+   //重要
+   class_func_set_mtcs_info(self,DECL_SOURCE_LOCATION(decl),decl);
+   return checkRtn(self);
+}
+
+nboolean class_func_is_finalized(ClassFunc *self)
+{
+   return (self && self->isFinalized);
+}
+
+nboolean class_func_is_unref(ClassFunc *self)
+{
+   return (self && self->isUnref);
+}
+
+/**
+ * 返回是否缺省的构造函数
+ */
+nboolean class_func_is_default_ctor(ClassFunc *self)
+{
+   if(!self || !self->isCtor)
+      return FALSE;
+   tree pointerType=TREE_TYPE(self->fieldDecl);
+   tree funtype=TREE_TYPE(pointerType);
+   int count = 0;
+   for (tree arg = TYPE_ARG_TYPES (funtype); arg && TREE_VALUE (arg) != void_type_node;arg = TREE_CHAIN (arg))
+       count++;
+   return count==1;
+}
+
+nboolean class_func_is_init_method(ClassFunc *self)
+{
+   if(!self || !self->isStatic)
+      return FALSE;
+   char funcName[256];
+   aet_utils_create_init_method(self->className->sysName,funcName);
+   return strcmp(funcName,self->orgiName)==0;
+}
+
+/**
+ * 设置是否是手工创建的
+ */
+void class_func_set_artificial(ClassFunc *self,nboolean artificial)
+{
+   self->artificial = artificial;
+}
+
+nboolean class_func_is_artificial(ClassFunc *self)
+{
+   return (self && self->artificial);
+}
+
+void class_func_set_static_from_class(ClassFunc *self,nboolean from)
+{
+   self->staticFromClass = from;
 }
 
 ClassFunc *class_func_new()

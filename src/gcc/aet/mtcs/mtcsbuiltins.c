@@ -2433,7 +2433,7 @@ static rtx expand_builtin_return_addr (MtcsBuiltins *self,enum built_in_function
       frame address points to, unless otherwise specified.  */
       tem = DYNAMIC_CHAIN_ADDRESS (tem);
       tem = mtcs_explow_memory_address/*!memory_address*/(mtcsExplow,pMode, tem);
-      tem = gen_frame_mem (pMode, tem);
+      tem = mtcs_rtl_gen_frame_mem/*!gen_frame_mem*/(mtcsRTL,pMode, tem);
       tem = mtcs_explow_copy_to_reg/*!copy_to_reg*/(mtcsExplow,tem);
    }
 
@@ -2448,7 +2448,7 @@ static rtx expand_builtin_return_addr (MtcsBuiltins *self,enum built_in_function
 #else
    tem = mtcs_explow_memory_address/*!memory_address*/(mtcsExplow,pMode,
    mtcs_rtl_plus_constant/*!plus_constant*/(mtcsRTL,pMode, tem, mtcs_mode_get_size/*!GET_MODE_SIZE*/(mtcsMode,pMode)));
-   tem = gen_frame_mem (pMode, tem);
+   tem = mtcs_rtl_gen_frame_mem/*!gen_frame_mem*/(mtcsRTL,pMode, tem);
 #endif
    return tem;
 }

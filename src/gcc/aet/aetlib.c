@@ -700,17 +700,6 @@ static void createGlobalVarBySingleFile(AetLib *self,char *fileName,int isSoFile
       }
    }
    n_ptr_array_unref(result);
-   //从文件取出接口全局变量的值
-   result= getMatchVar(self,fileName,LIB_GLOBAL_IFACE_VAR_NAME_PREFIX,isSoFile);
-   for(j=0;j<result->len;j++){
-      char *varName=n_ptr_array_index(result,j);
-      int size=0;
-      char *value=getVarValue(varName,fileName,&size);
-      if(!addLibData(self,varName,value,size,FALSE)){
-         n_free(value);
-      }
-   }
-   n_ptr_array_unref(result);
 
    //读取 GENERIC_ZERO_STORAGE 变量的大小 在 AObject.h中声明，第一个.so与可执行
    //文件定义，.so中定义为 weak类型 ，可执行文件中定义为强类型
@@ -725,8 +714,6 @@ static void createGlobalVarBySingleFile(AetLib *self,char *fileName,int isSoFile
    }
    n_ptr_array_unref(result);
 }
-
-
 
 /**
  * 从库文件中读出变量文本信息
@@ -790,7 +777,6 @@ static void varContentWrite(AetLib *self)
 static void aetLibInit(AetLib *self)
 {
    self->resultArray=n_ptr_array_new();
-   self->haveIfaceData=FALSE;
    self->haveGenericObjs=FALSE;
    self->haveClassIfaceImplInfo=FALSE;
    self->haveFuncWithGb = FALSE;
@@ -807,50 +793,6 @@ static void aetLibInit(AetLib *self)
    }
 }
 
-/**
- * 来自编译单个文件_RandomGenerator_2962277235__impl_iface.c生成的变量
- * 变量名 LIB_GLOBAL_IFACE_VAR_NAME_PREFIX
- */
-static char *readIface(char *buffer)
-{
-   if(buffer==NULL)
-      return NULL;
-   NString *ifaces=n_string_new("");
-   char *c=buffer;
-   while(strstr(c,IFACE_START)){
-      char *start=strstr(c,IFACE_START);
-      //printf("r0 is :%s\n",start);
-      char *n=start+strlen(IFACE_START);
-    //  printf("r1 is :%s\n",n);
-      char *end=strstr(n,IFACE_END);
-     // printf("r2 is :%s\n",end);
-      int len=strlen(n);
-      int remain=strlen(end);
-      char ret[len-remain+1];
-      memcpy(ret,n,len-remain);
-      ret[len-remain]='\0';
-      n_string_append(ifaces,ret);
-      c = end+strlen(IFACE_END);
-   }
-   return n_string_free(ifaces,FALSE);
-}
-
-/**
- * 库中是否已实现接口
- * 被
- * IFACE_START...IFACE_END
- * 包裹的字符串
- */
-nboolean aet_lib_have_iface(AetLib *self,char *sysName)
-{
-   if(!self->haveIfaceData){
-      self->implIfaces=readIface(self->buffer);
-      self->haveIfaceData=TRUE;
-   }
-   if(self->implIfaces==NULL)
-      return FALSE;
-   return strstr(self->implIfaces,sysName)!=NULL;
-}
 
 NPtrArray *aet_lib_get_generic_objs(AetLib *self)
 {
@@ -934,5 +876,59 @@ AetLib *aet_lib_get()
    return singleton;
 }
 
+//读.o中的函数表字府串文件
+//static char *  __attribute__((used)) _Second_func_table_string = "_Z05helloEv";
+//不能是指针，只能是数组
+//像这样
+//static char   __attribute__((used)) _Second_func_table_string[]= "_Z05helloEv";
+//改成全局的，因为.so文件 strip --strip-all 可能删除了变量。
+char *aet_lib_get_func_table(char *ofile,char *funcTableStrVarName)
+{
+   int dataSize = 0;
+   char *ret = getVarValue(funcTableStrVarName,ofile,&dataSize);
+   ret[dataSize]='\0';
+   return ret;
+}
 
+int  aet_lib_get_aet_lib(char **files,int *isSoFileArray)
+{
+   int count = 0;
+   char *fileName = getenv("GCC_AET_LIB_PATH");
+   if(fileName==NULL){
+      n_error("初始化 aetlib 应该处于编译 temp_func_track_45.c中。");
+      return 0;
+   }
+
+   FILE *fp = fopen(fileName, "r");
+   char buffer[4096];
+   int rev=0;
+   if(fp){
+      rev= fread(buffer, sizeof(char), 4096, fp);
+      fclose(fp);
+      if(rev>0){
+         buffer[rev]='\0';
+      }
+   }
+   if(rev<=0)
+      return 0;
+   char **items=n_strsplit(buffer,"\n",-1);
+   if(items==NULL)
+      return 0;
+   int len=n_strv_length(items);
+   if(len==0)
+      return 0;
+   int isSoFile = 0;
+   int i;
+   for(i=0;i<len;i++){
+      char *file=items[i];
+      if(isAetFile(file,&isSoFile)){
+         //printf("aet_lib_import_lib value --是aet库- is:%d %s\n",i,str);
+         files[count]= n_strdup(items[i]);
+         isSoFileArray[count] = isSoFile;
+         count++;
+      }
+   }
+   n_strfreev(items);
+   return count;
+}
 

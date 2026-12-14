@@ -31,6 +31,7 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #include "../libcpp/internal.h"
 #include "c/c-parser.h"
 #include "aet-c-parser-header.h"
+#include "stringpool.h"
 
 #include "aetutils.h"
 #include "classmgr.h"
@@ -63,43 +64,7 @@ static void optimizeGenericCall(ClassInit *self,ClassName *className,NString *co
 
 static void classInitInit(ClassInit *self)
 {
-}
-
-/**
- * 加入初始化函数声明 Abc *Abc_AET_INIT_GLOBAL_METHOD_STRING_Abc(Abc *self);
- */
-void  class_init_create_init_decl(ClassInit *self,location_t loc,ClassName *className)
-{
-   char *funName=aet_utils_create_init_method(className->sysName);
-   tree id = aet_utils_create_ident (funName);
-   tree decl=lookup_name(id);
-   if(decl){
-      printf("class_init_create_init_decl 00 已经声明了函数:%s\n",funName);
-      free(funName);
-      return;
-   }
-
-   //tree objId = aet_utils_create_ident (className->sysName);
-   tree objectDecl=lookup_name(aet_utils_create_ident(className->sysName));
-   tree param_type_list = NULL;
-   //第一个参数 类型是 AObject *
-   tree parm1=build_pointer_type(TREE_TYPE(objectDecl));
-   param_type_list = tree_cons (NULL_TREE, parm1, param_type_list);
-    //结束参数
-   param_type_list = tree_cons (NULL_TREE, void_type_node, param_type_list);//在函数声明的最后一个参数必须是void_type_node
-
-   param_type_list = nreverse (param_type_list);
-   tree rtntype=build_pointer_type(void_type_node);
-   tree fntype = build_function_type (rtntype, param_type_list);
-   tree fndecl = build_decl (loc, FUNCTION_DECL, id, fntype);
-   TREE_STATIC (fndecl) = 0;
-   DECL_ARTIFICIAL (fndecl) = 1;
-   TREE_PUBLIC (fndecl) = 1;
-   //DECL_EXTERNAL (fndecl) = 1;
-   //pushdecl (fndecl); 不能调用 pushdecl否则出undefined reference to `_TSecond__superFuncAddressArray'
-   c_c_decl_bind_file_scope(fndecl);//放在file_scope，c_c_decl_bind_file_scope是增加的,原本没有
-   finish_decl (fndecl, loc, NULL_TREE,NULL_TREE, NULL_TREE);
-   free(funName);
+   self->fieldsTable=n_hash_table_new(n_str_hash,n_str_equal);
 }
 
 /**
@@ -120,6 +85,23 @@ char *class_init_modify_root_object_free_child(ClassInit *self,ClassName *classN
  	      rootClassName->sysName,varName,freeChildMangle,varName,unrefMangle);
 }
 
+/**
+ *覆盖AObject的unref方法
+ */
+char *class_init_coverage_undef_for_device(ClassInit *self,ClassName *className,char *varName)
+{
+   ClassName *rootClassName=class_mgr_get_class_name_by_user(class_mgr_get(),AET_ROOT_OBJECT);
+   char *freeChildMangle=func_mgr_get_mangle_func_name(func_mgr_get(),rootClassName,"unref");
+   gcc_assert(rootClassName && freeChildMangle);
+   char unrefName[255];
+   aet_utils_create_unref_name_for_device(className->userName,unrefName);
+   char *unrefMangle=func_mgr_get_mangle_func_name(func_mgr_get(),className,unrefName);
+   if(unrefMangle==NULL)
+      return NULL;
+   return n_strdup_printf("((%s *)%s)->%s=%s->%s;\n",
+         rootClassName->sysName,varName,freeChildMangle,varName,unrefMangle);
+}
+
 static void fillFreeChildMethodForAObject(ClassName *className,NString *codes)
 {
 	ClassName *rootClassName=class_mgr_get_class_name_by_user(class_mgr_get(),AET_ROOT_OBJECT);
@@ -133,6 +115,9 @@ static void fillFreeChildMethodForAObject(ClassName *className,NString *codes)
  	n_string_append_printf(codes,"\t((%s *)self)->%s=%s;\n",rootClassName->sysName,freeChildMangle,unrefMangle);
 }
 
+/**
+ * 这里比较特殊，在于把一个静态函数赋值给类成员函数
+ */
 static void fillGetClassMethodForAObject(ClassName *className,char *funcName,NString *codes)
 {
 	ClassName *rootClassName=class_mgr_get_class_name_by_user(class_mgr_get(),AET_ROOT_OBJECT);
@@ -144,28 +129,6 @@ static void fillGetClassMethodForAObject(ClassName *className,char *funcName,NSt
  	n_string_append_printf(codes,"\t((%s *)self)->%s=%s;\n",rootClassName->sysName,getClassMangle,funcName);
 }
 
-/**
- * 接口类的初始化方法，内容如下:
- * void * debug_RandomGenerator_init_1234ergR5678_debug_RandomGenerator(debug_RandomGenerator *self)
- * {
- *    return (void *)_createAClass_debug_RandomGenerator_123((AObject *)self);
- * }
- */
-void class_init_create_init_define_for_interface(ClassInit *self,char *sysName,NString *buf)
-{
-     c_parser *parser=self->parser->parser;
-	 ClassInfo *info= class_mgr_get_class_info(class_mgr_get(),sysName);
-	 if(info==NULL){
-	    c_parser_error (parser, "没有classInfo");
-        return ;
-	 }
-	 ClassName *className=class_mgr_clone_class_name(class_mgr_get(),sysName);
-	 char *initMethod=aet_utils_create_init_method(sysName);
-	 n_string_append_printf(buf,"void * %s(%s *self)\n{\n",initMethod,sysName);
-	 n_free(initMethod);
-	 n_string_append(buf,"\treturn (void *)self;\n");
-	 n_string_append(buf,"}\n");
-}
 
 ////////////////////给父类的方法赋值 原来通过new对时也赋值，现在改为全部在子类impl$后的初始化方法中赋值-----------------------------------
 ////////////////////new 对象时调用的是class_init_override_parent_ref现在不再调用
@@ -195,8 +158,10 @@ static char * getCanAssignFunc(NPtrArray *childFuncsArray,ClassFunc *parentItem,
          tree rtn=getRtn(childItem->fromImplDefine,FALSE);
          tree parentRtn=getRtn(parentItem->fieldDecl,TRUE);
          nboolean returnValue=c_tree_equal (rtn,parentRtn);
-         n_debug("classinit.c getCanAssignFunc 类的func定义与接口的函数名是相同的。i:%d %s %s parent:%s child:%s returnValue:%d 父类方法:%p\n",
-               i,parentItem->mangleFunName,childItem->mangleFunName,parentSysName,childSysName,returnValue,parentItem->fieldDecl);
+         n_debug("classinit.c getCanAssignFunc 类的func定义与接口的函数名是相同的。"
+               "i:%d %s %s parent:%s child:%s returnValue:%d 父类方法:%p\n",
+               i,parentItem->mangleFunName,childItem->mangleFunName,parentSysName,
+               childSysName,returnValue,parentItem->fieldDecl);
          if(!returnValue){
             char    *rtnChild=class_util_get_class_name(rtn);
             char    *rtnParent=class_util_get_class_name(parentRtn);
@@ -240,6 +205,7 @@ static void assignToParent(ClassInit *self,ClassName *childName,ClassName *paren
       ClassFunc *func=n_ptr_array_index(parentFuncsArray,i);
       if(aet_utils_valid_tree(func->fieldDecl) && !class_func_is_private(func)){
          char *implDefine=getCanAssignFunc(childFuncsArray,func,parent->sysName,childName->sysName);
+         //printf("assignToParent---%s parent:%s child:%s\n",implDefine,parent->sysName,childName->sysName);
          if(implDefine!=NULL){
             //n_string_append_printf(codes,"\t((%s *)self)->%s=%s;\n",parent->sysName,func->mangleFunName,implDefine);
             if(!class_func_is_mtcs(func))
@@ -469,47 +435,6 @@ static ClassFunc *findParentImplInterface(ClassInit *self,ClassInfo *info,ClassN
    return NULL;
 }
 
-static void createNormalMethodCodes(ClassInit *self,ClassName *className,ClassInfo *info,ClassFunc *item,NString *codes)
-{
-   FuncMgr *funcMgr=func_mgr_get();
-   nboolean define = aet_utils_valid_tree(item->fromImplDefine);
-   nboolean isAbstract=class_info_is_abstract_class(info);
-   if(define){
-      if(class_func_is_abstract(item)){
-         error("抽象方法%s，不能在本类%s实现。",item->orgiName,className->sysName);
-      }
-      n_string_append_printf(codes,"\tself->%s=%s;\n",item->mangleFunName,item->mangleFunName);
-   }else{
-      if(class_func_is_abstract(item)){
-         n_string_append_printf(codes,"\tself->%s=NULL;\n",item->mangleFunName);
-      }else{
-         if(item->fromInterface){
-            //来自接口，但没有定义，到父组件中找
-            ClassFunc *interfaceMethod=getInterfaceFunc(className,item->rawMangleName);
-            if(interfaceMethod==NULL){
-               n_error("在类%s中不可能找不到接口方法:%s\n",className->sysName,item->orgiName);
-            }
-            char *atSystem=NULL;
-            ClassFunc *parentFunc=findParentImplInterface(self,info,className,item,&atSystem);
-            if(parentFunc){
-               if(parentFunc->fieldDecl && parentFunc->fromImplDefine) //说明父类与本类在同一个c文件中定义
-                  n_string_append_printf(codes,"\tself->%s=%s;\n",item->mangleFunName,parentFunc->mangleFunName);
-               else if(parentFunc->fieldDecl && !parentFunc->fromImplDefine)
-                  n_string_append_printf(codes,"\tself->%s=((%s*)self)->%s;\n",item->mangleFunName,atSystem, parentFunc->mangleFunName);
-               else if(!parentFunc->fieldDecl && parentFunc->fromImplDefine)
-                  n_string_append_printf(codes,"\tself->%s=%s;\n",item->mangleFunName,parentFunc->mangleFunName);
-            }else{
-               if(!class_info_is_abstract_class(info)) //不是抽象类，必须实现接口
-                  error_at(info->implLoc,"类%s没有实现接口%s中的方法%s。\n",
-                        className->sysName,interfaceMethod->className->sysName,interfaceMethod->orgiName);
-            }
-         }else{
-            if(!reserveField(item))
-               error("类%s中的方法%s，没有实现。",className->sysName,item->orgiName);
-         }
-      }
-   }
-}
 
 static void createKernelMethodCodes(ClassInit *self,ClassName *className,ClassInfo *info,ClassFunc *item,NString *codes)
 {
@@ -534,12 +459,14 @@ static void createKernelMethodCodes(ClassInit *self,ClassName *className,ClassIn
             char *atSystem=NULL;
             ClassFunc *parentFunc=findParentImplInterface(self,info,className,item,&atSystem);
             if(parentFunc){
-               n_string_append_printf(codes,"\tself->%s=((%s*)self)->%s;\n",item->mangleFunName,atSystem, parentFunc->mangleFunName);
+               n_string_append_printf(codes,"\tself->%s=((%s*)self)->%s;\n",
+                     item->mangleFunName,atSystem, parentFunc->mangleFunName);
             }else{
-               error("类%s没有实现接口%s中的方法%s\n",className->sysName,interfaceMethod->className->sysName,interfaceMethod->orgiName);
+               error("类%s没有实现接口%s中的方法%s\n",
+                     className->sysName,interfaceMethod->className->sysName,interfaceMethod->orgiName);
             }
          }else{
-            error("类%s中的方法%s，没有实现。",className->sysName,item->orgiName);
+            error("类%s中的方法%s，没有实现22。",className->sysName,item->orgiName);
          }
       }
    }
@@ -569,7 +496,11 @@ static void createDeviceMethodCodes(ClassInit *self,char *devicePointerVarName,
       int index=func_mgr_get_device_func_index(funcMgr,className,item->mangleFunName);
       if(index<0)
            n_error("在类%s中，设备函数%s没有实现。未知错误！",className->sysName,item->mangleFunName);
-      n_string_append_printf(codes,"\t%s((void*)&self->%s,\"%s\",%d,self->%s);\n",AET_MTCS_COPY_DEVICE_FUNC_ADDRESS_FUNC_NAME,
+      if((class_func_is_ctor(item) || class_func_is_unref(item) || class_func_is_finalized(item))
+            && class_func_is_device(item))
+         return;
+      n_string_append_printf(codes,"\t%s((void*)&self->%s,\"%s\",%d,self->%s);\n",
+            AET_MTCS_COPY_DEVICE_FUNC_ADDRESS_FUNC_NAME,
               item->mangleFunName,devicePointerVarName,index,AET_MTCS_PLATFORM_TYPE_VAR_NAME);
    }else{
       if(class_func_is_abstract(item)){
@@ -584,9 +515,11 @@ static void createDeviceMethodCodes(ClassInit *self,char *devicePointerVarName,
             char *atSystem=NULL;
             ClassFunc *parentFunc=findParentImplInterface(self,info,className,item,&atSystem);
             if(parentFunc){
-               n_string_append_printf(codes,"\tself->%s=((%s*)self)->%s;\n",item->mangleFunName,atSystem, parentFunc->mangleFunName);
+               n_string_append_printf(codes,"\tself->%s=((%s*)self)->%s;\n",
+                     item->mangleFunName,atSystem, parentFunc->mangleFunName);
             }else{
-               error("类%s没有实现接口%s中的方法%s\n",className->sysName,interfaceMethod->className->sysName,interfaceMethod->orgiName);
+               error("类%s没有实现接口%s中的方法%s\n",
+                     className->sysName,interfaceMethod->className->sysName,interfaceMethod->orgiName);
             }
          }else{
             error("类%s中的方法%s，没有实现。",className->sysName,item->orgiName);
@@ -606,12 +539,16 @@ static void createDivideDeviceMethodCodes(ClassInit *self,char *devicePointerVar
       n_error("找不到分裂方法%s的源头。",item->orgiName);
    }
    int index=func_mgr_get_device_func_index(funcMgr,className,divideSrc->mangleFunName);
-   printf("createDivideDeviceMethodCodes 00 %d\n",index);
+   printf("createDivideDeviceMethodCodes 00 %d %s\n",index,divideSrc->mangleFunName);
    if(index>=0){
       if(class_func_is_abstract(item)){
          error("抽象方法%s，不能在本类%s实现。",item->orgiName,className->sysName);
       }
-      n_string_append_printf(codes,"\t%s(&self->%s,\"%s\",%d,self->%s);\n",AET_MTCS_COPY_DEVICE_FUNC_ADDRESS_FUNC_NAME,
+      if((class_func_is_ctor(item) || class_func_is_unref(item) || class_func_is_finalized(item))
+            && class_func_is_device(item))
+        return;
+      n_string_append_printf(codes,"\t%s(&self->%s,\"%s\",%d,self->%s);\n",
+            AET_MTCS_COPY_DEVICE_FUNC_ADDRESS_FUNC_NAME,
             item->mangleFunName,devicePointerVarName,index,AET_MTCS_PLATFORM_TYPE_VAR_NAME);
       return;
    }
@@ -633,166 +570,9 @@ static void createDivideDeviceMethodCodes(ClassInit *self,char *devicePointerVar
             error("类%s没有实现接口%s中的方法%s\n",className->sysName,interfaceMethod->className->sysName,interfaceMethod->orgiName);
          }
       }else{
-         error("类%s中的方法%s，没有实现。",className->sysName,item->orgiName);
+         error("类%s中的方法%s，没有实现44。",className->sysName,item->orgiName);
       }
    }
-
-}
-/**
- * 生成给类中声明的函数赋值的代码。
- * self->_Z3Abc7getName=_Z3Abc7getName;
- */
-static char *createFieldModifyCodes(ClassInit *self,ClassName *className)
-{
-   FuncMgr *funcMgr=func_mgr_get();
-   NPtrArray *array=func_mgr_get_funcs(funcMgr,className);
-   if(array==NULL)
-      return NULL;
-   char devicePointerVarName[256];
-   mtcs_info_create_device_func_pointer_var_name(devicePointerVarName,className->sysName);
-   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
-   NString *codes=n_string_new("");
-   int i;
-   for(i=0;i<array->len;i++){
-      ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
-      if(aet_utils_valid_tree(item->fieldDecl)){
-         if(!class_func_is_mtcs(item))
-            createNormalMethodCodes(self,className,info,item,codes);
-         else if(class_func_is_kernel(item))
-             createKernelMethodCodes(self,className,info,item,codes);
-         else if(class_func_is_device(item) && !class_func_is_host(item))
-            createDeviceMethodCodes(self,devicePointerVarName,className,info,item,codes);
-         else if(class_func_is_device(item) && class_func_is_host(item)){
-            if(!class_func_is_divide(item)){
-               createNormalMethodCodes(self,className,info,item,codes);
-            }else{
-               createDivideDeviceMethodCodes(self,devicePointerVarName,className,info,item,codes);
-            }
-         }else
-            n_error("未知类型%s。",item->orgiName);
-      }
-   }
-   return n_string_free(codes,FALSE);
-}
-
-/**
- * 初始化方法定义
- * void * debug_ASecond_init_1234ergR5678_debug_ASecond(debug_ASecond *self)
-{
-   debug_ARandom_init_1234ergR5678_debug_ARandom((debug_ARandom *)self);
-   self->_Z7ASecond7ASecondEPN7ASecondE=_Z7ASecond7ASecondEPN7ASecondE;
-   self->_Z7ASecond26ASecond_finalize_485302655EPN7ASecondE=_Z7ASecond26ASecond_finalize_485302655EPN7ASecondE;
-   self->_Z7ASecond24ASecond_unref_1856585347EPN7ASecondE=_Z7ASecond24ASecond_unref_1856585347EPN7ASecondE;
-   ((debug_AObject *)self)->_Z7AObject10free_childEPN7AObjectE=_Z7ASecond24ASecond_unref_1856585347EPN7ASecondE;
-   ((debug_AObject *)self)->_Z7AObject8getClassEPN7AObjectE=_createAClass_debug_ASecond_123;
-   ((debug_ARandom *)self)->_Z7ARandom6setvxdEPN7ARandomEf=_Z7ASecond6setvxdEPN7ASecondEf;
-   return (void*)self;
-}
- */
-/***
- * 创建初始化函数定义的代码
- */
-char *class_init_create_init_func(ClassInit *self,ClassName *className)
-{
-   NString *buf=n_string_new("");
-   c_parser *parser=self->parser->parser;
-   ClassImpl *classImpl=class_impl_get();
-   ClassInfo *info= class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
-   if(info==NULL){
-      c_parser_error (parser, "没有classInfo");
-      n_string_free(buf,TRUE);
-      return NULL ;
-   }
-   int i;
-
-   char *initMethod=aet_utils_create_init_method(className->sysName);
-   n_string_append_printf(buf,"void * %s(%s *self)\n{\n",initMethod,className->sysName);
-   n_free(initMethod);
-
-   if(info->parentName.sysName){
-      char *parentInitMethod=aet_utils_create_init_method(info->parentName.sysName);
-      n_string_append_printf(buf,"\t%s((%s *)self);\n",parentInitMethod,info->parentName.sysName);
-      n_free(parentInitMethod);
-   }
-
-
-//   {
-//      //测试代码
-//      if(strstr(className->sysName,"TFirst")){
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 00 %p\\n\",((debug_AObject *)self)->_Z7AObject7AObjectEPN7AObjectE);\n");
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 00aa %p %p\\n\",self->_Z6TFirst4runxEPN6TFirstE,_Z6TFirst4runxEPN6TFirstE);\n");
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 00bb %p %p\\n\",self->_Z6TFirst6gohomeEPN6TFirstE,_Z6TFirst6gohomeEPN6TFirstE);\n");
-//
-//      }
-//   }
-
-   char *modify=createFieldModifyCodes(self,className);
-   if(modify){
-      n_string_append(buf,modify);
-      n_free(modify);
-   }
-
-//   {
-//      //测试代码
-//      if(strstr(className->sysName,"TFirst")){
-//
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 11aa %p %p\\n\",self->_Z6TFirst4runxEPN6TFirstE,_Z6TFirst4runxEPN6TFirstE);\n");
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 11bb %p %p\\n\",self->_Z6TFirst6gohomeEPN6TFirstE,_Z6TFirst6gohomeEPN6TFirstE);\n");
-//
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 11cc %p %p\\n\",self->_Z6TFirst6TFirstEPN6TFirstE,_Z6TFirst6TFirstEPN6TFirstE);\n");
-//
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 11 %p\\n\",((debug_AObject *)self)->_Z7AObject7AObjectEPN7AObjectE);\n");
-//      }
-//   }
-
-   //接口
-   char *ifaceCodes=class_interface_create_codes(classImpl->classInterface,className);
-   //接口在这里加入
-   if(ifaceCodes!=NULL){
-      n_string_append(buf,ifaceCodes);
-      n_free(ifaceCodes);
-   }
-//   {
-//      //测试代码
-//      if(strstr(className->sysName,"TFirst")){
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 22 %p\\n\",((debug_AObject *)self)->_Z7AObject7AObjectEPN7AObjectE);\n");
-//      }
-//   }
-
-   //生成  ((debug_AObject *)self)->_Z7AObject10free_childEPN7AObjectE=_Z6TFirst22TFirst_unref_290629480EPN6TFirstE;
-   fillFreeChildMethodForAObject(className,buf);
-   //生成  ((debug_AObject *)self)->_Z7AObject8getClassEPN7AObjectE=_Z6TFirst9get_classEPN6TFirstE;
-   ClassFunc * ret = func_mgr_get_static_get_class(func_mgr_get(),className);
-   fillGetClassMethodForAObject(className,ret->mangleFunName,buf);
-   //生成 覆盖父类方法的代码
-   char *newCodes=modifyParentMethod(self,className);
-   if(newCodes!=NULL){
-      n_string_append(buf,newCodes);
-      n_free(newCodes);
-   }
-//   {
-//      //测试代码
-//      if(strstr(className->sysName,"TFirst")){
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 33 %p\\n\",((debug_AObject *)self)->_Z7AObject7AObjectEPN7AObjectE);\n");
-//      }
-//   }
-
-   //调用第三版super内部函数
-   char *innerSupperFuncName = aet_utils_create_init_inner_super_func_name(className->sysName);
-   n_string_append_printf(buf,"\t%s();\n",innerSupperFuncName);
-   free(innerSupperFuncName);
-
-//   {
-//      //测试代码
-//      if(strstr(className->sysName,"TFirst")){
-//         n_string_append(buf,"printf(\"在TFirst中打印AObject构造函数 44 %p\\n\",((debug_AObject *)self)->_Z7AObject7AObjectEPN7AObjectE);\n");
-//      }
-//   }
-
-   optimizeGenericCall(self,className,buf);
-   n_string_append(buf,"\treturn (void*)self;\n");
-   n_string_append(buf,"}\n");
-   return n_string_free(buf,FALSE);
 }
 
 /**
@@ -832,6 +612,429 @@ static void optimizeGenericCall(ClassInit *self,ClassName *className,NString *co
    }
 }
 
+////////--------------------类函数表----------------------------
+/**
+ * 创建类的函数表名
+ */
+void class_init_create_func_table_name(char *name,char *sysName)
+{
+   sprintf(name,"_%s_func_table_123",sysName);
+}
+
+void class_init_create_func_table_name_for_string(char *name,char *sysName)
+{
+   sprintf(name,"_%s_func_table_string",sysName);
+}
+
+/**
+ * 创建函数表变量
+ * 如:extern unsigned long  functable[]; 大小不定
+ */
+tree  class_init_create_func_table_decl(ClassInit *self,location_t loc,ClassName *className)
+{
+   char varName[256];
+   class_init_create_func_table_name(varName,className->sysName);
+   tree decl = lookup_name(get_identifier(varName));
+   if(decl)
+      return decl;
+   tree array_type = build_array_type(long_unsigned_type_node,NULL_TREE);
+   decl = build_decl(loc,VAR_DECL,get_identifier(varName),array_type);
+   TREE_PUBLIC(decl) = 1;
+   DECL_EXTERNAL(decl) = 1;
+   DECL_ARTIFICIAL (decl) = 1;
+   TREE_STATIC(decl) = 0;
+   DECL_CONTEXT(decl) = NULL_TREE;
+   pushdecl(decl);
+   return decl;
+}
+
+#define DEFINE 0
+#define DIVIDE 1
+#define DEFINE_NOFIELD 2 //类有定义没有声明
+
+typedef struct _SuperData{
+   char *sysName;
+   ClassFunc *func;
+   char  type;//0 host 1 kenrel 2 device 3 device_host 4 parent;
+   char *parentVarName;
+   int index;    //在全部fields的位置
+   int parentPos;//定义来自父类的位置
+}SuperData;
+
+static void getDeviceAddrss(ClassFunc *define,char *device)
+{
+   //是第几个设备函数，需要与_TFirst_deviceFuncPointers[]={_Z6TFirst9setdeviceEPN6TFirstE};中的元素位置统一
+   char devicePointerVarName[256];
+   mtcs_info_create_device_func_pointer_var_name(devicePointerVarName,define->className->sysName);
+   n_debug("classinit.c getDeviceAddrss %s %s\n",devicePointerVarName,define->mangleFunName);
+   int index= func_mgr_get_device_func_index(func_mgr_get(),define->className,define->mangleFunName);
+   if(index>=0){
+      sprintf(device,"%d_%s",index,devicePointerVarName);
+   }else{
+      n_error("找不到设备函数:%s\n",define->mangleFunName);
+   }
+}
+
+static void fill(NString *codes,ClassFunc *func,nboolean nofield)
+{
+   char *command = "/*DEFINE*/";
+   if(nofield)
+      command="/*DEFINE_NOFIELD*/";
+   if(!class_func_is_mtcs(func)){
+      n_string_append_printf(codes,"\t\t(unsigned long)%s,%s\n",func->mangleFunName,command);
+   } else if(class_func_is_kernel(func)){
+      n_string_append_printf(codes,"\t\t(unsigned long)\"%s\",%s\n",func->mangleFunName,command);
+   }else if(class_func_is_device(func)){
+      if(class_func_is_host(func)){
+         if(class_func_is_divide(func)){
+            char device[256];
+            getDeviceAddrss(func,device);
+            n_string_append_printf(codes,"\t\t(unsigned long)\"%s\",%s\n",device,command);
+         }else{
+            //当作主机函数处理
+            n_string_append_printf(codes,"\t\t(unsigned long)%s,%s\n",func->mangleFunName,command);
+         }
+      }else{
+         //是纯粹的设备函数
+         char device[256];
+         getDeviceAddrss(func,device);
+         n_string_append_printf(codes,"\t\t(unsigned long)\"%s\",%s\n",device,command);
+      }
+   }
+}
+
+static void createCodes(NString *codes,SuperData *d)
+{
+   ClassFunc *func = d->func;
+   if(d->type == DEFINE){
+      fill(codes,func,FALSE);
+   }else if(d->type == DIVIDE){
+      ClassFunc *divideSrc=class_func_get_divide_src(func);
+      char devicePointerVarName[256];
+      mtcs_info_create_device_func_pointer_var_name(devicePointerVarName,func->className->sysName);
+      int index= func_mgr_get_device_func_index(func_mgr_get(),func->className,divideSrc->mangleFunName);
+      char deviceAddStr[256];
+      sprintf(deviceAddStr,"%d_%s",index,devicePointerVarName);
+      //生成 _TFirst__superDeviceAddressArray="0_TFirst_deviceFuncPointers";
+      n_string_append_printf(codes,"\t\t(unsigned long )\"%s\",/*DIVIDE*/\n",deviceAddStr);
+   }else if(d->type == DEFINE_NOFIELD){
+      fill(codes,func,TRUE);
+   }
+}
+
+/**
+ *AObjec
+ * ^
+ * |
+ * AIData
+ * ^
+ * |
+ * FaceData
+ * 获取从AObject到FaceData的类信息。
+ * 再通过类信息获取类的函数。
+ */
+static nboolean findParent(ClassName *className,ClassFunc *func)
+{
+   ClassInfo *info = class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   ClassName *parent = &info->parentName;
+   if(parent->sysName){
+      NPtrArray    *funcParentArray=func_mgr_get_funcs(func_mgr_get(),parent);
+      int i;
+      for(i=0;i<funcParentArray->len;i++){
+         ClassFunc *p=n_ptr_array_index(funcParentArray,i);
+         if(p->fieldDecl && strcmp(p->rawMangleName,func->rawMangleName)==0){
+            return TRUE;
+         }
+      }
+   }else{
+      return FALSE;
+   }
+   return findParent(parent,func);
+}
+
+/**
+ * 创建类的函数表
+ * 生成两个变量如下：
+   unsigned long _com_ai_llm_LayerNorm_func_table_123[6] = {
+   (unsigned long)_Z9LayerNorm14getParamsCountEPN9LayerNormE,
+   ...
+   };
+   char  _com_ai_llm_LayerNorm_func_table_string[] = "_Z014getParamsCountEv-_Z9LayerNorm14getParamsCountEPN9LayerNormE,
+   ...
+   ";
+ */
+char *class_init_create_func_table_codes(ClassInit *self,ClassName *className)
+{
+   ClassInfo    *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   NPtrArray    *funcArray=func_mgr_get_funcs(func_mgr_get(),className);
+   SuperData datas[funcArray->len];
+   int count = 0;
+   int i;
+   // 1.更新有声明有定义的本类，如果是普通类有声明一定有定义。如果是抽象类有声明可以没有定义。
+   //分两次循环，保证连续保存
+   for(i=0;i<funcArray->len;i++){
+      ClassFunc *func = n_ptr_array_index(funcArray,i);
+      //2.更新本类。
+      if(!class_func_have_super(func) || class_func_is_private(func) || class_func_is_abstract(func))
+         continue;
+      if(aet_utils_valid_tree(func->fieldDecl)){
+         if(func->fromInterface){
+                    //不能确定，因为可以不在本类中实现,如果有实现也不加入函数表中，可以与class_init_get_func_table_index
+                    //中的查找条件相同
+            //printf("来自接口，不进函数表 ----- %p %s %d\n",
+                 // func->fromImplDefine,func->mangleFunName,class_func_is_divide(func));
+            continue;
+         }
+         gcc_assert(aet_utils_valid_tree(func->fromImplDefine) || class_func_is_divide(func));
+         //n_debug("class_init_create_func_table_codes 00 生成代码 i:%d %s\n",i,func->mangleFunName);
+         if(!class_func_is_divide(func)){
+            //n_debug("class_init_create_func_table_codes 11 生成代码 i:%d %s\n",i,func->mangleFunName);
+            SuperData d={className->sysName,func,DEFINE,NULL,count,-1};
+            datas[count]= d;
+         }else{
+           // n_debug("class_init_create_func_table_codes 22 分裂函数 i:%d %s\n",i,func->mangleFunName);
+            SuperData d={className->sysName,func,DIVIDE,NULL,count,-1};
+            datas[count]= d;
+         }
+         count++;
+      }
+   }
+
+   for(i=0;i<funcArray->len;i++){
+      ClassFunc *func = n_ptr_array_index(funcArray,i);
+      if(!class_func_have_super(func) || class_func_is_private(func) || class_func_is_abstract(func))
+         continue;
+      if(!aet_utils_valid_tree(func->fieldDecl) && aet_utils_valid_tree(func->fromImplDefine)){
+         nboolean parentDecl = findParent(className,func);
+         if(parentDecl){
+            SuperData d={className->sysName,func,DEFINE_NOFIELD,NULL,count,count};
+            datas[count]= d;
+            count++;
+         }
+      }
+   }
+
+   NString *codes = n_string_sized_new(512);
+   char classFuncTableName[255];
+   class_init_create_func_table_name(classFuncTableName,className->sysName);
+   n_string_append_printf(codes,"unsigned long %s[%d] = {\n",classFuncTableName,count);
+   //生成代码
+   for(i=0;i<count;i++){
+      createCodes(codes,&datas[i]);
+   }
+   n_string_append(codes,"};\n");
+
+   char classFuncTableNameString[255];
+   class_init_create_func_table_name_for_string(classFuncTableNameString,className->sysName);
+
+   n_string_append_printf(codes,"char  %s[] = \"",classFuncTableNameString);
+   for(i=0;i<count;i++){
+      n_string_append_printf(codes,"%s-%s",datas[i].func->rawMangleName , datas[i].func->mangleFunName);
+      if(i<count-1)
+         n_string_append(codes,",");
+   }
+   n_string_append(codes,"\";\n");
+   return n_string_free(codes,FALSE);
+}
+
+/**
+ * 获取函数 rawMangleName 在类 className中的位置
+ * 一定与 class_init_create_func_table_codes中的位置是对应
+ */
+int class_init_get_func_table_index(ClassInit *self,ClassName *className,char *rawMangleName)
+{
+   ClassInfo    *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   NPtrArray    *funcArray=func_mgr_get_funcs(func_mgr_get(),className);
+   int count = 0;
+   int i;
+   // 1.更新有声明有定义的本类，如果是普通类有声明一定有定义。如果是抽象类有声明可以没有定义。所以funcAddressArray本类有部分可能是0
+   for(i=0;i<funcArray->len;i++){
+      ClassFunc *func = n_ptr_array_index(funcArray,i);
+      //2.更新本类。
+      if(!class_func_have_super(func) || class_func_is_private(func) || class_func_is_abstract(func))
+         continue;
+      if(aet_utils_valid_tree(func->fieldDecl)){
+         if(func->fromInterface){
+            //不能确定，因为可以不在本类中实现
+            continue;
+         }
+         if(strcmp(func->rawMangleName,rawMangleName)==0)
+            return count;
+         count++;
+      }
+   }
+   return -1;
+}
+
+//----------------------新版创建初始化函数 改为类中的静态方法实现---------------
+
+//创建类中的静态初始化函数声明
+//如: AObject * TFirst_init_object(TFirst *self);
+void class_init_create_static_init_func_decl(ClassInit *self,ClassName *className,NString *codes)
+{
+   ClassInfo *info = class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   nboolean  haveDevice = func_mgr_have_device_func(func_mgr_get(),className);
+   if(!haveDevice){
+      //找父类是否有device
+      while(info->parentName.sysName){
+         haveDevice = func_mgr_have_device_func(func_mgr_get(),className);
+         if(haveDevice)
+            break;
+         info = class_mgr_get_class_info_by_class_name(class_mgr_get(),&info->parentName);
+      }
+   }
+
+   char funcName[256];
+   aet_utils_create_init_method(className->sysName,funcName);
+   n_string_append_printf(codes,"public$ static  AObject * %s(%s *self);\n",funcName,className->userName);
+   if(haveDevice){
+      char deviceFuncName[256];
+      aet_utils_create_init_method_for_device(className->sysName,deviceFuncName);
+      n_string_append_printf(codes,"public$ static __device__  AObject * %s(%s *self);\n",
+            deviceFuncName,className->userName);
+   }
+}
+
+/**
+ * 为普通函数赋值
+ */
+static void createNormalMethodCodes(ClassInit *self,ClassName *className,ClassInfo *info,ClassFunc *item,NString *codes)
+{
+   FuncMgr *funcMgr=func_mgr_get();
+   nboolean define = aet_utils_valid_tree(item->fromImplDefine);
+   nboolean isAbstract=class_info_is_abstract_class(info);
+   //printf("createNormalMethodCodes-- %d %s %s\n",define,className->sysName,item->orgiName);
+   if(define){
+      if(class_func_is_abstract(item)){
+         error("抽象方法%s，不能在本类%s实现。",item->orgiName,className->sysName);
+      }
+      n_string_append_printf(codes,"\tself->%s=%s;\n",item->mangleFunName,item->mangleFunName);
+   }else{
+      if(class_func_is_abstract(item)){
+         n_string_append_printf(codes,"\tself->%s=NULL;\n",item->mangleFunName);
+      }else{
+         //来自接口，但没有定义，到父组件中找
+         if(reserveField(item))
+            return;
+         if(class_func_is_finalized(item) || class_func_is_unref(item)){
+            n_string_append_printf(codes,"\tself->%s=%s;\n",item->mangleFunName,item->mangleFunName);
+            return;
+         }
+
+         if(class_func_is_default_ctor(item)){
+            n_string_append_printf(codes,"\tself->%s=%s;\n",item->mangleFunName,item->mangleFunName);
+            return;
+         }
+
+         ClassFunc *interfaceMethod=getInterfaceFunc(className,item->rawMangleName);
+         if(interfaceMethod==NULL){
+            n_error("在类%s中不可能找不到接口方法:%s\n",className->sysName,item->orgiName);
+         }
+         char *atSystem=NULL;
+         ClassFunc *parentFunc=findParentImplInterface(self,info,className,item,&atSystem);
+         if(parentFunc){
+            if(parentFunc->fieldDecl && parentFunc->fromImplDefine) //说明父类与本类在同一个c文件中定义
+               n_string_append_printf(codes,"\tself->%s=%s;\n",item->mangleFunName,parentFunc->mangleFunName);
+            else if(parentFunc->fieldDecl && !parentFunc->fromImplDefine)
+               n_string_append_printf(codes,"\tself->%s=((%s*)self)->%s;\n",item->mangleFunName,
+                     atSystem, parentFunc->mangleFunName);
+            else if(!parentFunc->fieldDecl && parentFunc->fromImplDefine)
+               n_string_append_printf(codes,"\tself->%s=%s;\n",item->mangleFunName,parentFunc->mangleFunName);
+         }else{
+            if(!class_info_is_abstract_class(info)) //不是抽象类，必须实现接口
+               error_at(info->implLoc,"类%s没有实现接口%s中的方法%s。\n",
+                        className->sysName,interfaceMethod->className->sysName,interfaceMethod->orgiName);
+         }
+      }
+   }
+}
+
+/**
+ * 生成给类中声明的函数赋值的代码。
+ * self->_Z3Abc7getName=_Z3Abc7getName;
+ */
+static char *createFieldModifyCodes(ClassInit *self,ClassName *className)
+{
+   FuncMgr *funcMgr=func_mgr_get();
+   NPtrArray *array=func_mgr_get_funcs(funcMgr,className);
+   if(array==NULL)
+      return NULL;
+   char devicePointerVarName[256];
+   mtcs_info_create_device_func_pointer_var_name(devicePointerVarName,className->sysName);
+   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   NString *codes=n_string_new("");
+   int i;
+   for(i=0;i<array->len;i++){
+      ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
+      if(aet_utils_valid_tree(item->fieldDecl)){
+         if(!class_func_is_mtcs(item))
+            createNormalMethodCodes(self,className,info,item,codes);
+         else if(class_func_is_kernel(item))
+             createKernelMethodCodes(self,className,info,item,codes);
+         else if(class_func_is_device(item) && !class_func_is_host(item))
+            createDeviceMethodCodes(self,devicePointerVarName,className,info,item,codes);
+         else if(class_func_is_device(item) && class_func_is_host(item)){
+            if(!class_func_is_divide(item)){
+               createNormalMethodCodes(self,className,info,item,codes);
+            }else{
+               createDivideDeviceMethodCodes(self,devicePointerVarName,className,info,item,codes);
+            }
+         }else
+            n_error("未知类型%s。",item->orgiName);
+      }
+   }
+   return n_string_free(codes,FALSE);
+}
+
+
+/***
+ * 创建类静态初始化函数定义代码
+ */
+void class_init_create_static_init_func_define(ClassInit *self,ClassName *className,NString *codes)
+{
+   c_parser *parser=self->parser->parser;
+   ClassImpl *classImpl=class_impl_get();
+   ClassInfo *info= class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   int i;
+   char initMethod[256];
+   aet_utils_create_init_method(className->sysName,initMethod);
+   ClassFunc *initFunc = func_mgr_get_static_init_method(func_mgr_get(),className->sysName,initMethod);
+   n_string_append_printf(codes,"AObject * %s(%s *self)\n{\n",initMethod,className->sysName);
+   if(info->parentName.sysName){
+      char parentInitMethod[256];
+      aet_utils_create_init_method(info->parentName.sysName,parentInitMethod);
+      n_string_append_printf(codes,"\t%s.%s((%s *)self);\n",
+            info->parentName.userName,parentInitMethod,info->parentName.sysName);
+   }
+   char *modify=createFieldModifyCodes(self,className);
+   if(modify){
+      n_string_append(codes,modify);
+      n_free(modify);
+   }
+   //接口
+   char *ifaceCodes=class_interface_create_codes(classImpl->classInterface,className);
+   //接口在这里加入
+   if(ifaceCodes!=NULL){
+      n_string_append(codes,ifaceCodes);
+      n_free(ifaceCodes);
+   }
+   //生成  ((debug_AObject *)self)->_Z7AObject10free_childEPN7AObjectE=_Z6TFirst22TFirst_unref_290629480EPN6TFirstE;
+   fillFreeChildMethodForAObject(className,codes);
+   //生成  ((debug_AObject *)self)->_Z7AObject8getClassEPN7AObjectE=_Z6TFirst9get_classEPN6TFirstE;
+   ClassFunc * ret = func_mgr_get_static_get_class(func_mgr_get(),className);
+   fillGetClassMethodForAObject(className,ret->mangleFunName,codes);
+   //生成 覆盖父类方法的代码
+   char *newCodes=modifyParentMethod(self,className);
+   if(newCodes!=NULL){
+      n_string_append(codes,newCodes);
+      n_free(newCodes);
+   }
+   //调用第三版super内部函数
+   optimizeGenericCall(self,className,codes);
+   n_string_append(codes,"\treturn (AObject*)self;\n");
+   n_string_append(codes,"}\n");
+}
+
 ClassInit *class_init_new()
 {
 	ClassInit *self = n_slice_alloc0 (sizeof(ClassInit));
@@ -840,4 +1043,168 @@ ClassInit *class_init_new()
 	return self;
 }
 
+////////////////////设备初始化函数定义-------------------------------
+
+static void createDeviceMethodCodes_for_device(ClassInit *self,char *devicePointerVarName,
+      ClassName *className,ClassInfo *info,ClassFunc *item,NString *codes)
+{
+   FuncMgr *funcMgr=func_mgr_get();
+   nboolean define = aet_utils_valid_tree(item->fromImplDefine);
+   nboolean isAbstract=class_info_is_abstract_class(info);
+   n_debug("createDeviceMethodCodes_for_device 00 define:%d isAbstract:%d %s %s\n",
+         define,isAbstract,className->sysName,devicePointerVarName);
+   if(define){
+      if(class_func_is_abstract(item)){
+         error("抽象方法%s，不能在本类%s实现。",item->orgiName,className->sysName);
+      }
+      int index=func_mgr_get_device_func_index(funcMgr,className,item->mangleFunName);
+      if(index<0)
+           n_error("在类%s中，设备函数%s没有实现。未知错误！",className->sysName,item->mangleFunName);
+      n_string_append_printf(codes,"\tself->%s = %s;\n",item->mangleFunName,item->mangleFunName);
+   }else{
+      if(class_func_is_abstract(item)){
+         n_string_append_printf(codes,"\tself->%s=NULL;\n",item->mangleFunName);
+      }else{
+         if(item->fromInterface){
+            //来自接口，但没有定义，到父组件中找
+            ClassFunc *interfaceMethod=getInterfaceFunc(className,item->rawMangleName);
+            if(interfaceMethod==NULL){
+               n_error("在类%s中不可能找不到接口方法:%s\n",className->sysName,item->orgiName);
+            }
+            char *atSystem=NULL;
+            ClassFunc *parentFunc=findParentImplInterface(self,info,className,item,&atSystem);
+            if(parentFunc){
+               n_string_append_printf(codes,"\tself->%s=((%s*)self)->%s;\n",
+                     item->mangleFunName,atSystem, parentFunc->mangleFunName);
+            }else{
+               error("类%s没有实现接口%s中的方法%s\n",
+                     className->sysName,interfaceMethod->className->sysName,interfaceMethod->orgiName);
+            }
+         }else{
+            error("类%s中的方法%s，没有实现。",className->sysName,item->orgiName);
+         }
+      }
+   }
+}
+
+static void createDivideDeviceMethodCodes_for_device(ClassInit *self,char *devicePointerVarName,
+      ClassName *className,ClassInfo *info,ClassFunc *item,NString *codes)
+{
+   FuncMgr *funcMgr=func_mgr_get();
+   nboolean define = aet_utils_valid_tree(item->fromImplDefine);
+   nboolean isAbstract=class_info_is_abstract_class(info);
+   ClassFunc *divideSrc=class_func_get_divide_src(item);
+   if(!divideSrc){
+      n_error("找不到分裂方法%s的源头。",item->orgiName);
+   }
+   int index=func_mgr_get_device_func_index(funcMgr,className,divideSrc->mangleFunName);
+   //printf("createDivideDeviceMethodCodes 00 %d %s\n",index,divideSrc->mangleFunName);
+   if(index>=0){
+      if(class_func_is_abstract(item)){
+         error("抽象方法%s，不能在本类%s实现。",item->orgiName,className->sysName);
+      }
+      n_string_append_printf(codes,"\tself->%s = %s;\n",item->mangleFunName, divideSrc->mangleFunName);
+      return;
+   }
+
+   if(class_func_is_abstract(item)){
+      n_string_append_printf(codes,"\tself->%s=NULL;\n",item->mangleFunName);
+   }else{
+      if(item->fromInterface){
+         //来自接口，但没有定义，到父组件中找
+         ClassFunc *interfaceMethod=getInterfaceFunc(className,item->rawMangleName);
+         if(interfaceMethod==NULL){
+            n_error("在类%s中不可能找不到接口方法:%s\n",className->sysName,item->orgiName);
+         }
+         char *atSystem=NULL;
+         ClassFunc *parentFunc=findParentImplInterface(self,info,className,item,&atSystem);
+         if(parentFunc){
+            n_string_append_printf(codes,"\tself->%s=((%s*)self)->%s;\n",
+                  item->mangleFunName,atSystem, parentFunc->mangleFunName);
+         }else{
+            error("类%s没有实现接口%s中的方法%s\n",
+                  className->sysName,interfaceMethod->className->sysName,interfaceMethod->orgiName);
+         }
+      }else{
+         error("类%s中的方法%s，没有实现55。",className->sysName,item->orgiName);
+      }
+   }
+}
+
+static char *createFieldModifyCodes_for_device(ClassInit *self,ClassName *className)
+{
+   FuncMgr *funcMgr=func_mgr_get();
+   NPtrArray *array=func_mgr_get_funcs(funcMgr,className);
+   if(array==NULL)
+      return NULL;
+   char devicePointerVarName[256];
+   mtcs_info_create_device_func_pointer_var_name(devicePointerVarName,className->sysName);
+   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   NString *codes=n_string_new("");
+   int i;
+   for(i=0;i<array->len;i++){
+      ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
+      if(aet_utils_valid_tree(item->fieldDecl)){
+         if(!class_func_is_mtcs(item) || class_func_is_kernel(item))
+               ;
+         else if(class_func_is_device(item) && !class_func_is_host(item))
+            createDeviceMethodCodes_for_device(self,devicePointerVarName,className,info,item,codes);
+         else if(class_func_is_device(item) && class_func_is_host(item)){
+            if(!class_func_is_divide(item)){
+               ;
+            }else{
+               createDivideDeviceMethodCodes_for_device(self,devicePointerVarName,className,info,item,codes);
+            }
+         }else
+            n_error("未知类型%s。",item->orgiName);
+      }
+   }
+   return n_string_free(codes,FALSE);
+}
+
+/***
+ * 为设备函数中创建对象创建类静态初始化函数定义代码
+ */
+void class_init_create_static_init_func_define_for_device(ClassInit *self,ClassName *className,NString *codes)
+{
+   c_parser *parser=self->parser->parser;
+   ClassImpl *classImpl=class_impl_get();
+   ClassInfo *info= class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   int i;
+   char initMethod[256];
+   aet_utils_create_init_method_for_device(className->sysName,initMethod);
+   ClassFunc *initFunc = func_mgr_get_static_init_method(func_mgr_get(),className->sysName,initMethod);
+   if(initFunc==NULL)
+      return;
+   n_string_append_printf(codes,"__device__ AObject * %s(%s *self)\n{\n",initMethod,className->sysName);
+   //取从AObject到 className的类信息 (从小到大)
+   ClassInfo *infos[10];
+   int parentCount=class_mgr_get_class_info_asc(class_mgr_get(),className,infos);
+   for(i=0;i<parentCount-1;i++){
+      char *sysName = infos[i]->className.sysName;
+      aet_utils_create_init_method_for_device(sysName,initMethod);
+      ClassFunc *parentInitFunc = func_mgr_get_static_init_method(func_mgr_get(),sysName,initMethod);
+      if(parentInitFunc==NULL)
+         continue;
+      n_string_append_printf(codes,"\t%s.%s((%s *)self);\n",
+            infos[i]->className.userName,initMethod,initMethod);
+   }
+
+   char *modify=createFieldModifyCodes_for_device(self,className);
+   if(modify){
+      n_string_append(codes,modify);
+      n_free(modify);
+   }
+
+   //接口
+   char *ifaceCodes=class_interface_create_codes(classImpl->classInterface,className);
+   //接口在这里加入
+   if(ifaceCodes!=NULL){
+      n_string_append(codes,ifaceCodes);
+      n_free(ifaceCodes);
+   }
+
+   n_string_append(codes,"\treturn (AObject*)self;\n");
+   n_string_append(codes,"}\n");
+}
 

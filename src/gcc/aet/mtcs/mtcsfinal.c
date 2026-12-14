@@ -1262,9 +1262,7 @@ output_source_line:
             DECL_IGNORED_P (current_function_decl),notice_source_line (self,insn, is_stmt_p),*is_stmt_p);
             maybe_output_next_view (self,seen);
          }
-         n_debug("mtcsfinal.c final_scan_insn_1 109-20xxx");
          gcc_checking_assert (!DEBUG_INSN_P (insn));
-         n_debug("mtcsfinal.c final_scan_insn_1 109-20xxxeeee");
 
          if (GET_CODE (body) == PARALLEL && GET_CODE (XVECEXP (body, 0, 0)) == ASM_INPUT){
             n_debug("mtcsfinal.c final_scan_insn_1 109-21--  if (GET_CODE (body) == PARALLEL "
@@ -1295,7 +1293,6 @@ output_source_line:
             }
             break;
          }
-         n_debug("mtcsfinal.c final_scan_insn_1 109-20xxxgggg");
 
          /* Detect `asm' construct with operands.  */
          if (asm_noperands (body) >= 0){
@@ -1349,7 +1346,6 @@ output_source_line:
             mtcsOutput->this_is_asm_operands = 0;
             break;
          }
-         n_debug("mtcsfinal.c final_scan_insn_1 109-20xxxggggxdss");
 
          mtcs_final_app_disable(self);
          n_debug("mtcsfinal.c final_scan_insn_1 109-30--\n");
@@ -1488,6 +1484,7 @@ output_source_line:
          /* Find the proper template for this insn.  */
          templ = mtcs_output_get_insn_template/*!get_insn_template*/(mtcsOutput,insn_code_number, insn);
          n_debug("mtcsfinal.c final_scan_insn_1 109-45yy-- templ:%s\n",templ);
+         mtcs_print_rtl_single(stderr,insn);
 
          /* If the C code returns 0, it means that it is a jump insn
          which follows a deleted test insn, and that test insn

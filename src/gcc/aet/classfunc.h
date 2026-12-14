@@ -70,7 +70,9 @@ struct _ClassFunc
    nboolean isDivide;//是不是从host_device类型的ClassFunc分裂而来的。
    ClassFunc *divideSrc;//分裂的源头
    location_t endLoc;//函数定义的结束位置
-   tree parms;//因为field_decl中不能保留DECL_ARGUMENTS,所参保存参数声明在这里，供匿名类型查找type_decl
+   tree parms;//因为field_decl中不能保留DECL_ARGUMENTS,保存参数声明在这里，供匿名类型查找type_decl
+   nboolean artificial;//是不是手动加入的函数，目前用在构造函数中
+   nboolean staticFromClass;//静态函数的定义来自class 还是 impl
 };
 
 typedef struct _ParmGenInfo
@@ -95,6 +97,7 @@ nboolean    class_func_have_generic_block(ClassFunc *self);
 nboolean    class_func_have_query_param(ClassFunc *self);//有没有问号参数
 nboolean    class_func_have_generic_class_parm(ClassFunc *self);//有没有泛型类参数
 void        class_func_set_final(ClassFunc *self,nboolean isFinal);
+void        class_func_set_premession(ClassFunc *self,ClassPermissionType type);
 nboolean    class_func_is_abstract(ClassFunc *self);
 nboolean    class_func_is_final(ClassFunc *self);
 nboolean    class_func_have_super(ClassFunc *self);
@@ -102,7 +105,6 @@ nboolean    class_func_have_all_query_parm(ClassFunc *self);
 nboolean    class_func_is_public(ClassFunc *self);
 nboolean    class_func_is_protected(ClassFunc *self);
 nboolean    class_func_is_private(ClassFunc *self);
-nboolean    class_func_is_interface_reserve(ClassFunc *self);
 nboolean    class_func_is_static(ClassFunc *self);
 void        class_func_save_generic_model_for_field_decl(ClassFunc *self,tree args);
 int         class_func_get_generic_param_count(ClassFunc *self);
@@ -134,6 +136,14 @@ static inline nboolean class_func_is_ctor(ClassFunc *self)
 }
 nboolean class_func_set_mtcs_info(ClassFunc *self,location_t loc,tree decl);
 void     class_func_set_mtcs_type(ClassFunc *self,location_t loc,tree allPrefixAttrs);
+nboolean class_func_is_finalized(ClassFunc *self);
+nboolean class_func_is_unref(ClassFunc *self);
+nboolean class_func_is_default_ctor(ClassFunc *self);
+//是不是初始化方法
+nboolean class_func_is_init_method(ClassFunc *self);
+void     class_func_set_artificial(ClassFunc *self,nboolean artificial);
+nboolean class_func_is_artificial(ClassFunc *self);
+void     class_func_set_static_from_class(ClassFunc *self,nboolean from);
 
 #endif
 

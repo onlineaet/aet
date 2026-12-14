@@ -63,6 +63,7 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #include "aetprinttoken.h"
 #include "classutil.h"
 #include "accesscontrols.h"
+#include "funcmgr.h"
 
 
 static void varCallInit(VarCall *self)
@@ -368,6 +369,15 @@ FuncAndVarMsg var_call_get_process_var_method(VarCall *self,location_t loc,tree 
             expanded_location xloc = expand_location(loc);
             n_debug("%s:%d:%d 全局变量%s(%s:%d:%d)\n\t\t\t\t\t与类%s或它的父类中的变量名相同！,类变量优先。\n",
             xloc.file,xloc.line, xloc.column,idStr,xlocx.file,xlocx.line, xlocx.column,className->userName);
+            //重要：如果变量是一个函数声明并且名字是混淆过的，不要算类变量，否则再加self，不是语义
+            //在类中编译静态初始化方法才会出现这个问题:
+            //self->_Z6TFirst6TFirstEPN6TFirstEw=_Z6TFirst6TFirstEPN6TFirstEw;
+            //右边的 _Z6TFirst6TFirstEPN6TFirstEw会被加上self->,加了下面的判断返回 ID_EXISTS，不会再加入self->
+            if(TREE_CODE(decl)==FUNCTION_DECL){
+               ClassFunc  *func= func_mgr_get_func(func_mgr_get(),decl);
+               if(func)
+                  return ID_EXISTS;
+            }
             return ret;
          }
       }

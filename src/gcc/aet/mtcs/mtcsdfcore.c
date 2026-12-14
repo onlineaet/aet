@@ -651,17 +651,17 @@ static bool df_worklist_propagate_backward (MtcsDfcore *self,struct dataflow *da
 //         }
          if ((!age || age <= last_change_age[e->dest->index])
              && bitmap_bit_p (considered, e->dest->index)){
-            n_debug("df-core.cc df_worklist_propagate_backward 00 执行 问题 id:%d的 con_fun_n bb:%p\n",
-                         dataflow->problem->id,bb);
+            //n_debug("mtcsdfcore.cc df_worklist_propagate_backward 00 执行 问题 id:%d的 con_fun_n bb:%p\n",
+                        // dataflow->problem->id,bb);
                 changed |= dataflow->problem->con_fun_n (e);
          }
       }
    }else if (dataflow->problem->con_fun_0){
-      n_debug("mtcsdfcore.c df_worklist_propagate_backward 11 执行 问题 id:%d的 con_fun_0 bb:%p\n",dataflow->problem->id,bb);
+     // n_debug("mtcsdfcore.c df_worklist_propagate_backward 11 执行 问题 id:%d的 con_fun_0 bb:%p\n",dataflow->problem->id,bb);
 
       dataflow->problem->con_fun_0 (bb);
    }
-   n_debug("mtcsdfcore.c df_worklist_propagate_backward 22 执行 问题 id:%d change:%d bb:%p\n",dataflow->problem->id,changed,bb);
+  // n_debug("mtcsdfcore.c df_worklist_propagate_backward 22 执行 问题 id:%d change:%d bb:%p\n",dataflow->problem->id,changed,bb);
 
    if (changed  && dataflow->problem->trans_fun (bb_index)){
       /* The out set of this block has changed.
@@ -943,23 +943,23 @@ void mtcs_dfcore_df_analyze_problem (MtcsDfcore *self,struct dataflow *dflow,
    /* Set up the problem and compute the local information.  */
    if (dflow->problem->local_compute_fun)
       dflow->problem->local_compute_fun (blocks_to_consider);
-   n_debug("mtcsdfcore.c mtcs_dfcore_df_analyze_problem 11 n_blocks:%d id:%d\n",n_blocks,dflow->problem->id);
-   testprint();
+   //n_debug("mtcsdfcore.c mtcs_dfcore_df_analyze_problem 11 n_blocks:%d id:%d\n",n_blocks,dflow->problem->id);
+   //testprint();
    print_local_live(self);
    dfScanVerify(cfun);
    /* Solve the equations.  */
    if (dflow->problem->dataflow_fun)
       dflow->problem->dataflow_fun (dflow, blocks_to_consider,postorder, n_blocks);
-   n_debug("mtcsdfcore.c mtcs_dfcore_df_analyze_problem 22 n_blocks:%d id:%d\n",n_blocks,dflow->problem->id);
-   testprint();
+   //n_debug("mtcsdfcore.c mtcs_dfcore_df_analyze_problem 22 n_blocks:%d id:%d\n",n_blocks,dflow->problem->id);
+  // testprint();
    print_local_live(self);
    dfScanVerify(cfun);
 
    /* Massage the solution.  */
    if (dflow->problem->finalize_fun)
       dflow->problem->finalize_fun (blocks_to_consider);
-   n_debug("mtcsdfcore.c mtcs_dfcore_df_analyze_problem 33 n_blocks:%d id:%d\n",n_blocks,dflow->problem->id);
-   testprint();
+  // n_debug("mtcsdfcore.c mtcs_dfcore_df_analyze_problem 33 n_blocks:%d id:%d\n",n_blocks,dflow->problem->id);
+  // testprint();
    dfScanVerify(cfun);
 
 #ifdef ENABLE_DF_CHECKING

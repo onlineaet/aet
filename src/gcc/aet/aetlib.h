@@ -34,12 +34,6 @@ typedef struct _AetLib AetLib;
 struct _AetLib
 {
    NPtrArray *resultArray;
-   //对应编译  _RandomGenerator_2962277235__impl_iface.c 时生成的变量 LIB_GLOBAL_IFACE_VAR_NAME_PREFIX
-   //说明库中已经有这个接口的实现。
-   nboolean haveIfaceData;
-   //被 IFACE_START...IFACE_END 包裹的字符串，来自编译_RandomGenerator_2962277235__impl_iface.c时生成
-   char *implIfaces;
-
    nboolean haveGenericObjs;//是否已从库人取出的泛型对象。
    NPtrArray *genObjArray;
    NPtrArray *genInfoAndBlockArray;
@@ -55,11 +49,13 @@ struct _AetLib
 };
 
 AetLib    *aet_lib_get();
-nboolean   aet_lib_have_iface(AetLib *self,char *sysName);
 NPtrArray *aet_lib_get_generic_objs(AetLib *self);
 NPtrArray *aet_lib_get_generic_info_and_block(AetLib *self);
 char      *aet_lib_get_class_iface_impl_info(AetLib *self);
 NPtrArray *aet_lib_get_func_with_gb(AetLib *self);
 int        aet_lib_get_generic_zero_storage_size(AetLib *self);
+
+char      *aet_lib_get_func_table(char *ofile,char *funcTableStrVarName);
+int        aet_lib_get_aet_lib(char **files,int *isSoFile);
 
 #endif

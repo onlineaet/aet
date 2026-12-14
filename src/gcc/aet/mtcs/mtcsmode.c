@@ -366,13 +366,11 @@ mtcs_mode mtcs_mode_host2device(MtcsMode *self,machine_mode hostMode)
 {
    const char *modeName=GET_MODE_NAME(hostMode);//这是主机的mode名字
    //查找在不在
-   nboolean exists=n_hash_table_contains(self->modeNameHashTable,modeName);
-   if(!exists){
+   if(!n_hash_table_contains(self->modeNameHashTable,modeName)){
       n_error("主机 machine_mode %d %s 在nptx中并不存在!",hostMode,modeName);
       return -1;
    }
-   int pm=NPOINTER_TO_INT(n_hash_table_lookup(self->modeNameHashTable,modeName));
-   return pm;
+   return NPOINTER_TO_INT(n_hash_table_lookup(self->modeNameHashTable,modeName));
 }
 
 /**
@@ -673,8 +671,7 @@ mtcs_mode mtcs_mode_promote_ssa_mode (MtcsMode *self,const_tree name, int *punsi
          TYPE_MODE (type),get_tree_code_name(TREE_CODE(type)),self->maxNumber);
    //aet_print_tree(type);
    int unsignedp = TYPE_UNSIGNED (type);
-   machine_mode typeMode=TYPE_MODE (type);//转成mtcs_mode
-   mtcs_mode mode=typeMode;//mtcs_mode_host2device(self,typeMode);
+   machine_mode mode=TYPE_MODE (type);
    mtcs_mode pmode = mtcs_mode_promote_mode (self,type, mode, &unsignedp);
    if (punsignedp)
       *punsignedp = unsignedp;
@@ -743,7 +740,8 @@ opt_scalar_int_mode mtcs_mode_int_mode_for_mode (MtcsMode *self,mtcs_mode mode)
       case MODE_VECTOR_ACCUM:
       case MODE_VECTOR_UFRACT:
       case MODE_VECTOR_UACCUM:
-         return mtcs_mode_int_mode_for_size/*int_mode_for_size*/ (self,mtcs_mode_get_bitsize/*GET_MODE_BITSIZE*/ (self,mode), 0);
+         return mtcs_mode_int_mode_for_size/*int_mode_for_size*/(self,
+               mtcs_mode_get_bitsize/*GET_MODE_BITSIZE*/ (self,mode), 0);
 
       case MODE_OPAQUE:
          return opt_scalar_int_mode ();

@@ -70,7 +70,7 @@ impl$  CudaMemAlloctor {
    }
 
    public$ void *calloc(size_t size,aboolean isDevice){
-     // printf("cudamemalloctor.c calloc :devNum:%d size:%d level:%d isDevice:%d\n",devNum,size,level,isDevice);
+      //printf("cudamemalloctor.c calloc :devNum:%d size:%d level:%d isDevice:%d\n",devNum,size,level,isDevice);
       void *data=NULL;
       if(!isDevice){
          if(level==UNIFIED_MEMORY_FULL || level==UNIFIED_MEMORY_MANAGED ){

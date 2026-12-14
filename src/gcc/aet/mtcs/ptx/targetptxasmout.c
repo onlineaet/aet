@@ -244,7 +244,8 @@ static void nvptx_assemble_decl_begin (TargetPtxAsmOut *self, const char *name, 
    elt_size. */
    self->init_frag.remaining = (size + elt_size - 1) / elt_size;
 
-   fprintf (mtcsAsm->asmFile, "%s .align %d .u" HOST_WIDE_INT_PRINT_UNSIGNED " ",section, align / BITS_PER_UNIT,elt_size * BITS_PER_UNIT);
+   fprintf (mtcsAsm->asmFile, "%s .align %d .u" HOST_WIDE_INT_PRINT_UNSIGNED " ",
+         section, align / BITS_PER_UNIT,elt_size * BITS_PER_UNIT);
    //fprintf (mtcsAsm->asmFile, "%s .align %d %s ",section, align / BITS_PER_UNIT,ptx_type);
    //输出变量名
    mtcs_asm_assemble_name (mtcsAsm, name);
@@ -375,7 +376,7 @@ static void globalizeLabel_cb (TargetAsmOut *targetAsmOut,const char *name)
 //原型  targetm.asm_out.print_operand_punct_valid_p ((unsigned char) *p) #define TARGET_PRINT_OPERAND_PUNCT_VALID_P nvptx_print_operand_punct_valid_p
 static bool printOperandPunctValidP_cb(TargetAsmOut *targetAsmOut,unsigned char c)
 {
-   n_debug("targetptxasmout.c -----nvptx.cc -----181-- TARGET_PRINT_OPERAND_PUNCT_VALID_P bool nvptx_print_operand_punct_valid_p (unsigned char c)\n");
+   n_debug("targetptxasmout.c -----nvptx.cc -----181-- TARGET_PRINT_OPERAND_PUNCT_VALID_P (unsigned char c)\n");
    return c == '.' || c== '#';
 }
 
@@ -987,7 +988,6 @@ static void declareFunctionName_cb (TargetAsmOut *targetAsmOut, const char *name
 
   bool return_in_mem =mtcs_ptx_func_write_return_type/*!write_return_type*/(mtcsPtxFunc,str, false, result_type);
   if (return_in_mem)
-    //argno = write_arg_type (self,str, 0, argno, ptr_type_node, true);
     argno = mtcs_ptx_func_write_arg_type (mtcsPtxFunc,str, 0, argno, mtcs_ptr_type_node, true);
 
   /* Declare and initialize incoming arguments.  */

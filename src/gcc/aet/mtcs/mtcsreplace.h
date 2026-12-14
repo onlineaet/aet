@@ -35,19 +35,13 @@ struct _MtcsReplace
     char *platformName;//平台名称，比如cuda、gcn、spirv等
 };
 
-
-
 MtcsReplace  *mtcs_replace_new(MtcsMode *mtcsMode);
-//替换
-//1.gimple_assign <var_decl, _TSecond_parent__superFuncAddressArray.2_1, _TSecond_parent__superFuncAddressArray, NULL, NULL>
-//2.gimple_assign <mem_ref, _2, MEM[(long unsigned int *)_TSecond_parent__superFuncAddressArray.2_1 + 32B], NULL, NULL>
-//为
-//gimple_assign <array_ref, _1, _TSecond_parent__superDeviceAddressArray[4], NULL, NULL>
-void  mtcs_replace_parent_device_func_array(MtcsReplace *self,struct cgraph_node *newNode);
-void  mtcs_replace_switch(MtcsReplace *self,struct cgraph_node *newNode);
+void    mtcs_replace_switch(MtcsReplace *self,struct cgraph_node *newNode);
 //内联mii函数
-nuint mtcs_replace_inline_intrinsic(MtcsReplace *self,struct cgraph_node *newNode,tree fndecl);
+nuint   mtcs_replace_inline_intrinsic(MtcsReplace *self,struct cgraph_node *newNode,tree fndecl);
 //替换mic函数调用为mii函数调用
-nuint mtcs_replace_replace_intrinsic(MtcsReplace *self,gcall *call);
+cgraph_node *mtcs_replace_replace_intrinsic(MtcsReplace *self,gcall *call);
+//主机的cleanup=unref替换为设备的 unref_for_device cleanup函数
+nboolean mtcs_replace_cleanup(MtcsReplace *self,gcall *call);
 
 #endif

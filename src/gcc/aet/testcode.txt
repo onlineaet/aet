@@ -236,7 +236,7 @@ int main()
 //如果不声明设备函数，不会调用 mtcs_copy_device_func_address
 #include <stdio.h>
 #include <math.h>
-#include "AObject.h"
+#include "aet/aet.h"
 #include "mtcs/MtcsSystem.h"
 
 class$  TFirst   {
@@ -1729,3 +1729,450 @@ int main()
    printf("m is :%d %d %d %d\n",m->x,m->y,m->z,m->w);
    return 0;
 }
+
+//测试39,测试为主机的super$调用 
+#include <stdio.h>
+#include "aet/aet.h"
+
+class$ TFirst {
+    void hello();
+};
+
+impl$ TFirst{
+   void hello(){
+      printf("hello TFirst\n");
+   }
+};
+
+class$ Second extends$ TFirst{
+};
+impl$ Second{
+   void hello(){
+      super$->hello();
+      printf("hello Second\n");
+   }
+};
+
+
+class$ Three extends$ Second{
+};
+impl$ Three{
+   void hello(){
+      super$->hello();
+      printf("hello Three\n");
+   }
+};
+
+int main()
+{
+   Three t1=new$ Three();
+   t1.hello();
+   return 0;
+}
+
+//测试40,测试设备函数的super$调用 
+#include <stdio.h>
+#include "aet/aet.h"
+#include "mtcs/MtcsSystem.h"
+//__attribute__((noinline)) __attribute__((noclone))
+//不加 __attribute__((noclone)) 有时 _Z6TFirst5helloEPN6TFirstE会变成
+//_Z6TFirst5helloEPN6TFirstE$constprop;
+
+class$ TFirst {
+    __device__ void hello();
+};
+
+impl$ TFirst{
+   __device__  void hello(){
+      printf("hello TFirst\n");
+   }
+};
+
+class$ Second extends$ TFirst{
+   __global__ void test();
+};
+impl$ Second{
+   __device__ void hello(){
+      super$->hello();
+      printf("hello Second\n");
+   }
+   __global__ void test(){
+      hello();
+   }
+
+};
+
+class$ Three extends$ Second{
+};
+impl$ Three{
+   __device__ void hello(){
+      super$->hello();
+      printf("hello Three\n");
+   }
+};
+
+int main()
+{
+   MtcsSystem.init();
+   Three t1=new$ Three();
+   t1.test();
+   return 0;
+}
+
+//41 测试在设备函数中创建对象，释放对象
+#include <stdio.h>
+#include "aet/aet.h"
+#include "mtcs/MtcsSystem.h"
+class$  TFirst   {
+   //测试返回无名堆内存
+   __device__ TFirst * setdata1();
+   //测试返回无名栈内存，是否加入cleanup
+   __device__ TFirst   setdata2();
+
+   __global__ void goback();
+
+     void hello();
+   __device__  TFirst(int a);
+   __device__ __host__ ~TFirst();
+};
+impl$ TFirst{
+   __device__ TFirst *setdata1(){
+      return new$ TFirst(5);
+   }
+   __device__ TFirst setdata2(){
+      return new$ TFirst(5);
+   }
+   __global__ void goback(){
+      TFirst *heap = setdata1();
+      TFirst stack = setdata2();
+      TFirst local=new$ TFirst(5);
+      heap->unref();
+      printf("goback---\n");
+   }
+    __device__ TFirst(int a){
+      printf("设备构造函数执行 ----%d\n",a);
+   }
+
+   __device__ __host__ ~TFirst(){
+      printf("析构函数执行-----\n");
+   }
+   void hello(){
+      printf("normal hello\n");
+      //调用核函数
+      goback();
+   }
+};
+
+int main()
+{
+   MtcsSystem.init();
+   TFirst hostT=new$ TFirst();
+   hostT.hello();
+   hostT.goback();
+   return 0;
+}
+
+//测试42 构造与析构函数的组合关系
+#include <stdio.h>
+#include "aet/aet.h"
+//第一类 用户不加析构函数
+//一、无设备构造函数
+//生成：
+//1.TFirst()
+//2.void TFirst_finalize ()
+//3.void TFirst_unref()
+//4. AObject * TFirst_init_object(TFirst *self)
+class$  TFirst1 {
+};
+impl$ TFirst1{
+};
+//二、有设备构造函数并且是缺省的构造函数（主机unref不会调用本类的 TFirst2_finalize 见 class_finalize_build_unref_define）
+//生成：
+//1.__device__ void TFirst2_finalize ()
+//2.void TFirst2_unref()
+//3.__device__ void TFirst2_unref_device()
+//4.AObject * TFirst2_init_object(TFirst2 *self)
+//5.__device__ AObject * TFirst2_init_object_device(TFirst2 *self)
+class$  TFirst2 {
+   __device__ TFirst2();
+};
+impl$ TFirst2{
+   __device__ TFirst2(){
+   }
+};
+//三、有设备构造函数但不是缺省的构造函数 析构函数被加入__host__修饰了
+//1.TFirst()
+//2.__host__  __device__ void TFirst3_finalize ()
+//3.void TFirst3_unref()
+//4.__device__ void TFirst3_unref_device()
+//5.AObject * TFirst3_init_object(TFirst3 *self)
+//6.__device__ AObject * TFirst3_init_object_device(TFirst3 *self)
+class$  TFirst3 {
+   __device__ TFirst3(int var);
+};
+impl$ TFirst3{
+   __device__ TFirst3(int var){
+   }
+};
+
+//报错:系统加入的缺省构造函数是 host类型
+//错误：缺省的构造函数是主机类型,定义是:device 声明与定义不匹配。
+class$  TFirst4 {
+};
+impl$ TFirst4{
+   __device__ TFirst4(){
+   }
+};
+
+//报错:系统加入的析构函数是host类型
+//错误:‘TFirst5’ 没有声明设备类型的析构函数。
+class$  TFirst5 {
+};
+impl$ TFirst5{
+   __device__ TFirst5(int var){
+   }
+};
+
+////第二类:用户加入析构函数
+//一、加析构函数声明无实现。生成的代码与第一类，第一项相同
+class$  TFirst6 {
+   ~TFirst6();
+};
+impl$ TFirst6{
+};
+//与上面相同
+class$  TFirst7 {
+};
+impl$ TFirst7{
+   ~TFirst7(){
+   }
+};
+//错误：函数声明是:host,定义是:device 声明与定义不匹配。
+class$  TFirst8 {
+};
+impl$ TFirst8{
+   __device__ ~TFirst8(){
+   }
+};
+//错误：析构函数需要加__host__类型。系统加入的缺省构造函数是主机类型的。
+class$  TFirst9{
+   __device__ ~TFirst9();
+};
+impl$ TFirst9{
+   __device__ ~TFirst9(){
+   }
+};
+
+//测试43 释放类值的权限转移
+#include <stdio.h>
+#include "aet/aet.h"
+class$  TFirst    {
+   TFirst test(int type);
+};
+impl$ TFirst{
+
+   TFirst test(int type){
+      if(type){
+         TFirst tcdss=new$ TFirst();
+         //不会调用unref，因为在objectreturn.c中移走了cleanup
+         return tcdss;
+      }else{
+         return new$ TFirst();
+      }
+   }
+};
+
+int main()
+{
+   TFirst *hostT=new$ TFirst();
+   TFirst var        = hostT->test(1);
+   TFirst nameless = hostT->test(0);
+   //tycs中objectreturn.c中加入了cleanup
+   printf("新的TFirst地址 var:%p nameless:%p\n",&var,&nameless);
+   return 0;
+}
+
+//测试44 测试设备对象var1不会被调用unref，var2会unref
+#include <stdio.h>
+#include "aet/aet.h"
+#include "mtcs/MtcsSystem.h"
+
+class$  TFirst    {
+   __device__ TFirst(int var);
+   __device__ TFirst test();
+   __device__ __host__ void setdata();
+   __global__ void goback();
+
+};
+impl$ TFirst{
+   __device__ TFirst(int var){
+   }
+   __device__ TFirst test(){
+      TFirst var1=new$ TFirst(5);
+      printf("start----- %p\n",&var1);
+      return var1;
+   }
+   __device__ __host__ void setdata(){
+      TFirst var2=test();
+      printf("tfirst -- %p\n",&var2);
+   }
+
+   __global__ void goback(){
+      setdata();
+   }
+};
+int main()
+{
+   MtcsSystem.init();
+   TFirst *hostT=new$ TFirst();
+   hostT->goback();
+   printf("hostT is %p\n",hostT);
+   return 0;
+}
+
+//测试45 设备类实现的接口
+#include <stdio.h>
+#include "aet/aet.h"
+#include "mtcs/MtcsSystem.h"
+interface$ Iface{
+  __device__   void createData();
+};
+class$  TFirst implements$ Iface    {
+   __device__ TFirst(int var);
+   __global__ void test();
+};
+impl$ TFirst{
+   __device__ TFirst(int var){
+   }
+   __device__ void createData(){
+   }
+   __global__ void test(){
+      createData();
+   }
+};
+
+int main()
+{
+   MtcsSystem.init();
+   TFirst *hostT=new$ TFirst();
+   hostT->test();
+   printf("temp is %p\n",hostT);
+   return 0;
+}
+
+//测试46 mtcsclones克隆函数的顺序
+//如果把       __global__ void testdata(float *data)改为 __device__ void testdata(float *data){
+//不是按代码顺序 CudaIntrinsics.lds-->Packed128.testdata
+//而是变成 Packed128.testdata-->CudaIntrinsics.lds
+#include <stdio.h>
+#include <math.h>
+#include "aet/aet.h"
+#include "mtcs/MtcsSystem.h"
+#define __LDG_PTR   "R"
+public$ __attribute__((mii("cuda"))) class$  CudaIntrinsics{
+   public$ static inline  __device__ int4 ldcs(const int4 *ptr) {
+      int4 ret;
+      asm volatile ("ld.global.cs.v4.s32 {%0,%1,%2,%3}, [%4];"  : "=r"(ret.x), "=r"(ret.y),
+            "=r"(ret.z), "=r"(ret.w) : __LDG_PTR (ptr));
+      return ret;
+   }
+};
+public$  __attribute__((mic())) class$ Intrinsics{
+#pragma mtcs intrinsic
+   public$ static __device__ int4 ldcs(const int4 *ptr);
+};
+public$ class$ Packed128{
+};
+impl$ Packed128{
+   __device__ void testdata(float *data){
+      Intrinsics.ldcs((int4 *)data);
+   }
+};
+
+int main()
+{
+   return 0;
+}
+
+//测试47 如果不在mtcsport.c中remap_type_1 加入 TYPE_ALIAS_SET (new_tree) = -1;mtcsalias的alias_set_type还是主机的会出错。
+//case RECORD_TYPE:
+//{
+//machine_mode deviceMode= self->hostToDevice?
+//mtcs_mode_host2device(mtcsMode,TYPE_MODE(new_tree)):
+//mtcs_mode_device2host(mtcsMode,TYPE_MODE(new_tree));
+//TYPE_ALIAS_SET (new_tree) = -1;//重要，否则mtcsalias的alias_set_type还是主机的
+//SET_TYPE_MODE(new_tree,deviceMode);
+//}
+#include <stdio.h>
+#include <math.h>
+#include "aet/aet.h"
+#include "mtcs/MtcsSystem.h"
+public$ class$ Packed128{
+   public$ static __device__ Packed128 load128(const float* address);
+   public$ __device__ Packed128();
+   public$ __device__ Packed128(const int4 data);
+};
+impl$ Packed128{
+   public$ static __device__ Packed128 load128(const float* address) {
+       Packed128 var = new$ Packed128(*((const int4 *)address));
+       return var;
+   }
+   __device__ Packed128(){
+   }
+   __device__ Packed128(const int4 data){
+   }
+};
+int main()
+{
+   return 0;
+}
+
+//测试48 转化simode->sfmode
+//实现在 mtcs_output_need_change_mem_si_to_sf
+#include <stdio.h>
+#include <math.h>
+#include "aet/aet.h"
+#include "mtcs/MtcsSystem.h"
+public$ class$ Packed128{
+   public$ float payload[4];
+   public$ __device__ Packed128();
+};
+
+impl$ Packed128{
+   __device__ Packed128(){
+   }
+};
+
+public$ class$ ClassifierFused{
+};
+
+#define X128_SIZE 4
+
+typedef struct _SoftmaxParams
+{
+   float Scale;
+   float Offset;
+}SoftmaxParams;
+
+impl$ ClassifierFused{
+   __device__ __attribute__((noinline))  SoftmaxParams prepare_softmax_blockwide3(const float* inp,  int P) {
+      SoftmaxParams var={1.0,1.0};
+      return var;
+   }
+
+   __global__ void fused_false_false(float* losses, int B) {
+
+      SoftmaxParams spexf =prepare_softmax_blockwide3(losses, B);
+      float probxds = (float)expf( spexf.Offset)* spexf.Scale;
+      Packed128 packed_probs = new$ Packed128();
+      packed_probs.payload[B] = spexf.Scale;
+   }
+};
+
+int main()
+{
+   MtcsSystem.init();
+   return 0;
+}
+
+

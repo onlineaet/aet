@@ -292,7 +292,7 @@ void aet_expr_compile(AetExpr *self)
    c_parser *parser=self->parser->parser;
    if(self->useVarOf && self->state==1 && !self->parser->isAet){
       c_parser_consume_token (parser);//consume   RID_AET_GOTO
-      c_parser_consume_token (parser);//consume   GOTO_STATIC_VAR_FUNC
+      c_parser_consume_token (parser);//consume   GOTO_COMPILE_VAROF
       aet_utils_add_token(parse_in,codes,strlen(codes));
       self->state = 2;
    }else{

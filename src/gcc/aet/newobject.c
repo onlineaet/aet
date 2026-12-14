@@ -94,6 +94,9 @@ static void newObjectInit(NewObject *self)
    new_strategy_init((NewStrategy*)self->newField);
 }
 
+/**
+ * 获取构造参数的源代码
+ */
 static void c_parser_skip_to_end_of_parameter (c_parser *parser,NString *codes)
 {
    unsigned nesting_depth = 0;
@@ -113,7 +116,10 @@ static void c_parser_skip_to_end_of_parameter (c_parser *parser,NString *codes)
             break;
       }
       char *source=aet_utils_convert_token_to_string(token);
-      if(strcmp(source,"new$")==0){
+      if(strcmp(source,"new$")==0 ){
+         n_string_append(codes,source);
+         n_string_append(codes," ");
+      }else if(token->type==CPP_KEYWORD){
          n_string_append(codes,source);
          n_string_append(codes," ");
       }else{
@@ -144,7 +150,6 @@ static  vec<tree, va_gc> * creaeMtcsObjectRunEnv(NewObject *self)
    exprlist = aet_parser_c_parser_expr_list (self->parser,
          true, false, &origtypes, sizeof_arg_loc, sizeof_arg, &arg_loc, &literal_zero_mask);
    printf("newobject.c creaeMtcsObjectRunEnv---%d \n",exprlist->length());
-   aet_print_token(c_parser_peek_token (parser));
    if(c_parser_peek_token (parser)->type==CPP_CLOSE_PAREN){
       c_parser_consume_token (parser);//consume )
    }else{
@@ -184,7 +189,6 @@ static nboolean parserMtcsPlat(NewObject *self,ClassName *className,tree *mtcsPl
       }else
          name = TREE_STRING_POINTER (plat->value);
       printf("parserMtcsPlat -cpp_less 11 name:%s\n",name);
-      aet_print_token(plat);
       value = mtcs_info_get_platform(name);
       if(value==MTCS_PLAT_UNKNOWN){
          error_at(plat->location,"为类%qs对象设定的MTCS平台不正确，应该是cuda,gcn...。",className->userName);
@@ -205,8 +209,6 @@ out:
    exprlist = aet_parser_c_parser_expr_list (self->parser,
          true, false, &origtypes, sizeof_arg_loc, sizeof_arg, &arg_loc, &literal_zero_mask);
    printf("newobject.c creaeMtcsObjectRunEnv---%d \n",exprlist->length());
-
-   aet_print_token(c_parser_peek_token (parser));
    if(c_parser_peek_token (parser)->type==CPP_CLOSE_PAREN){
       c_parser_consume_token (parser);//consume )
    }else{
@@ -598,14 +600,14 @@ static nboolean modifyUseComponentRef(NewObject *self,tree decl)
    c_parser *parser=self->parser->parser;
    tree type=TREE_TYPE(decl);
    if(TREE_CODE(type)!=RECORD_TYPE && TREE_CODE(type)!=POINTER_TYPE)
-       return FALSE;
+      return FALSE;
    char *sysClassName=class_util_get_class_name(type);
    n_debug("modifyUseComponentRef --- %s",sysClassName);
    if(sysClassName==NULL)
-       return FALSE;
+      return FALSE;
    tree field=TREE_OPERAND (decl, 1);
    if(TREE_CODE(field)!=FIELD_DECL)
-       return FALSE;
+      return FALSE;
    GenericModel *genericDefineModel=c_aet_get_generics_model(field);
    c_parser_consume_token (parser);//consume =
    nboolean check=checkVar(self,field,genericDefineModel);
@@ -614,15 +616,15 @@ static nboolean modifyUseComponentRef(NewObject *self,tree decl)
       return FALSE;
    }
    if(TREE_CODE(type)==RECORD_TYPE){
-       //栈内存
-       n_debug("modifyUseComponentRef ---栈内存 %s",sysClassName);
-       new_field_modify_object(self->newField,decl);
-       c_aet_set_modify_stack_new(decl,1);
+      //栈内存
+      n_debug("modifyUseComponentRef ---栈内存 %s",sysClassName);
+      new_field_modify_object(self->newField,decl);
+      c_aet_set_modify_stack_new(decl,1);
    }else if(TREE_CODE(type)==POINTER_TYPE){
-       if (c_parser_peek_token (parser)->type==CPP_SEMICOLON){
-           c_parser_consume_token (parser);//consume ";" new Abc();
-       }
-       new_field_modify_object(self->newField,decl);
+      if (c_parser_peek_token (parser)->type==CPP_SEMICOLON){
+         c_parser_consume_token (parser);//consume ";" new Abc();
+      }
+      new_field_modify_object(self->newField,decl);
    }
    return TRUE;
 }

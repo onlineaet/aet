@@ -97,22 +97,40 @@ static tree getClearupCallFromTry(tree val)
       tree add=TREE_OPERAND (val, 0);
       if(TREE_CODE(add)==ADDR_EXPR){
          return getClearupCallFromTry(add);
+      }else if(TREE_CODE(add)==VAR_DECL){
+         return add;
       }
    }
    aet_print_tree_skip_debug(val);
+   aet_print_tree_skip_debug(current_function_decl);
    n_error("查找cleanup变量失败。");
    return NULL_TREE;
 }
 
-static tree createClearupStmt(tree decl)
+/**
+ * 加入cleanup到decl中。
+ * 如果mtcsType= MTCS_FUNC_DEVICE_HOST
+ * decl加入一个标记，到mtcsclones时，替换主机的cleanup为设备的
+ */
+static tree createClearupStmt(tree decl,MtcsFuncType mtcsType)
 {
    tree attr = lookup_attribute ("cleanup", DECL_ATTRIBUTES (decl));
    if (attr){
-      printf("用户自设的cleanup %s\n",IDENTIFIER_POINTER(DECL_NAME(decl)));
+      n_warning("用户自设的cleanup %s\n",IDENTIFIER_POINTER(DECL_NAME(decl)));
       return NULL_TREE;
    }
    tree varPointer = build_unary_op (DECL_SOURCE_LOCATION (decl), ADDR_EXPR, decl, false);
-   tree cleanupExpr = class_util_build_unref_call(DECL_SOURCE_LOCATION (decl),varPointer);
+   tree cleanupExpr = NULL_TREE;
+   if(mtcsType == MTCS_FUNC_NOT || mtcsType ==MTCS_FUNC_DEVICE_HOST){
+      cleanupExpr = class_util_build_unref_call(DECL_SOURCE_LOCATION (decl),varPointer);
+      if(mtcsType ==MTCS_FUNC_DEVICE_HOST){
+         gcc_assert(AET_LANG_FLAG_3(decl)!=1);
+         //重要的标记，表示这个cleanup是人工加入了，不是用户加了
+         AET_LANG_FLAG_3(decl)=1;
+      }
+   }else{
+      cleanupExpr = class_util_build_unref_call_for_device(DECL_SOURCE_LOCATION (decl),varPointer);
+   }
    /* Don't warn about decl unused; the cleanup uses it.  */
    TREE_USED (decl) = 1;
    DECL_READ_P (decl) = 1;
@@ -145,7 +163,7 @@ static nboolean exitsVar(NPtrArray *dataArray,tree var)
    STATEMENT_LIST into the end of the one we're building, and we
    don't want to do that with the original.
  */
-static tree addTryFinallyExpr (tree *tp,NPtrArray *dataArray)
+static tree addTryFinallyExpr (tree *tp,NPtrArray *dataArray,MtcsFuncType mtcsType)
 {
    tree_stmt_iterator oi, ni;
    tree new_tree,finallyNewStmtList;
@@ -157,21 +175,18 @@ static tree addTryFinallyExpr (tree *tp,NPtrArray *dataArray)
    int count=0;
    for (; !tsi_end_p (oi); tsi_next (&oi)){
       tree stmt = tsi_stmt (oi);
-      n_debug("objectreturn 打印语句--- %d\n",count++);
       if (TREE_CODE (stmt) == STATEMENT_LIST)
-         addTryFinallyExpr (&stmt,dataArray);
-      n_debug("objectreturn 再加入新的语句 ni：%p %s %p\n",&ni,get_tree_code_name(TREE_CODE(stmt)),stmt);
+         addTryFinallyExpr (&stmt,dataArray,mtcsType);
       tsi_link_after (&ni, stmt, TSI_CONTINUE_LINKING);
       if(TREE_CODE(stmt)==DECL_EXPR){
          tree var=DECL_EXPR_DECL (stmt);
          if(exitsVar(dataArray,var)){
-            tree tryFinally=createClearupStmt(var);
+            tree tryFinally=createClearupStmt(var,mtcsType);
             append_to_statement_list_force (tryFinally, &finallyNewStmtList);
             tree list = alloc_stmt_list ();
             TREE_OPERAND (tryFinally, 0) = list;
             ni = tsi_start (list);
             finallyNewStmtList=list;
-            n_debug("objectreturn 在这里加入表达式try_finaly_expr %d ni:%p %s",count,&ni,IDENTIFIER_POINTER(DECL_NAME(var)));
             n_ptr_array_remove(dataArray,var);
          }
       }
@@ -179,7 +194,10 @@ static tree addTryFinallyExpr (tree *tp,NPtrArray *dataArray)
    return new_tree;
 }
 
-
+/**
+ * 加入cleanup到对象，当前处于current_function_decl中
+ *
+ */
 static tree copyStmtList(tree *stmtList,NPtrArray *dataArray)
 {
    tree result=NULL_TREE;
@@ -196,8 +214,11 @@ static tree copyStmtList(tree *stmtList,NPtrArray *dataArray)
       }
    }
    if(find){
-      n_debug("aet_copy_statement_list 00 遇到一个变量声明。查到需要加入finally的变量了吗:%d\n",find);
-      result=addTryFinallyExpr(stmtList,dataArray);
+      ClassFunc *func = func_mgr_get_func(func_mgr_get(),current_function_decl);
+      MtcsFuncType mtcsType = MTCS_FUNC_NOT;
+      if(func)
+         mtcsType = class_func_get_mtcs_type(func);
+      result=addTryFinallyExpr(stmtList,dataArray,mtcsType);
    }
    return result;
 }
@@ -209,13 +230,10 @@ static void removeReadyVar(NPtrArray *dataArray,tree var)
       tree item=n_ptr_array_index(dataArray,i);
       if(var==item){
          n_ptr_array_remove(dataArray,item);
-         printf("找到一个变量声明，DECL_EXPR 但已有try_finally_expr.所以不再加clearup\n");
-         aet_print_tree_skip_debug(item);
          return;
       }
    }
 }
-
 
 /**
  * 查找带有cleanup的变量
@@ -227,9 +245,9 @@ static tree getFinallyExprVar(tree call)
       if(TREE_CODE(compref)==COMPONENT_REF){
          tree field=TREE_OPERAND (compref, 1);
          if(TREE_CODE(field)==FIELD_DECL){
-            char *fieldName=IDENTIFIER_POINTER(DECL_NAME(field));
-            ClassFunc *unref = func_mgr_get_unref(func_mgr_get());
-            if(!strcmp(unref->mangleFunName,fieldName)){
+            nboolean hostUnref =  func_mgr_is_host_unref(func_mgr_get(),field);
+            nboolean deviceUnref =  func_mgr_is_device_unref(func_mgr_get(),field);
+            if(hostUnref || deviceUnref){
                call_expr_arg_iterator iter;
                tree arg =first_call_expr_arg(call,&iter);
                return getClearupCallFromTry(arg);
@@ -252,9 +270,8 @@ static tree readyCleanup_cb (tree *tp, int *walk_subtrees, void *data)
    tree t = *tp;
    if (TYPE_P (t))
       *walk_subtrees = 0;
-  // else if (TREE_CODE (t) == BIND_EXPR)
-      //walk_tree (&BIND_EXPR_BODY (t), readyCleanup_cb, data, NULL);
    else if (TREE_CODE (t) == TRY_FINALLY_EXPR){
+      //已经有try_finally_expr就再需要加入，所以从dataArray中移走。
 	   tree p0 = TREE_OPERAND (t, 1);
 	   tree varByCleanup=getFinallyExprVar(p0);
       removeReadyVar(dp->dataArray,varByCleanup);
@@ -275,11 +292,8 @@ static tree readyCleanup_cb (tree *tp, int *walk_subtrees, void *data)
 	   if(is0){
 		   tree call=DECL_INITIAL (var);
 		   if (call && TREE_CODE (call)==CALL_EXPR){
-		       n_debug("objectreturn.c readyCleanup_cb 22 变量声明是一个类对象。并且有初始化。");
-			   if(isClass(call)){
-			       n_debug("objectreturn.c readyCleanup_cb 33 给变量加入clearup变量声明是一个类对象。并且有初始化。");
+		  	   if(isClass(call))
 				   n_ptr_array_add(dp->dataArray,var);
-			   }
 		   }
 	   }
    }
@@ -305,237 +319,6 @@ static tree addCleanupFunc_cb (tree *tp, int *walk_subtrees, void *data)
     *walk_subtrees = 0;
    return NULL_TREE;
 }
-
-/**
- * TFirst var;
- * (&var)->unref(&var)
- */
-static tree buildUnrefCall(tree var)
-{
-   tree varPointer = build_unary_op (DECL_SOURCE_LOCATION (var), ADDR_EXPR, var, false);
-   return class_util_build_unref_call(DECL_SOURCE_LOCATION (var),varPointer);
-}
-
-/**
- * 把：
- * ab = get_object()
- * 改写为：
- * (ab = get_object(), ab.unref(), ab)
- * 保留原 MODIFY_EXPR，避免重复执行右值表达式。
- */
-static tree build_owned_assignment_expr (tree modifyExpr)
-{
-    location_t loc;
-    tree lhs;
-    tree unrefExpr;
-    tree firstExpr;
-    tree secondExpr;
-    tree result;
-
-    if (!modifyExpr || TREE_CODE (modifyExpr) != MODIFY_EXPR)
-        return modifyExpr;
-
-    lhs = TREE_OPERAND (modifyExpr, 0);
-
-    if (!lhs || !VAR_P (lhs))
-        return modifyExpr;
-
-    loc = EXPR_LOCATION (modifyExpr);
-    /*
-     * 构造：
-     * (&var)->unref(&var)
-     */
-    unrefExpr = buildUnrefCall (lhs);
-    if (!unrefExpr)
-        return modifyExpr;
-    /*
-     * 第一个 COMPOUND_EXPR：
-     *((var = get_object(), (&var)->unref(&var))
-     */
-    firstExpr = build2_loc (loc, COMPOUND_EXPR,TREE_TYPE (unrefExpr),modifyExpr, unrefExpr);
-
-    /*
-     * 第二个 COMPOUND_EXPR：
-     * ((var = get_object(), (&var)->unref(&var)), var)
-     */
-    result = build2_loc (loc, COMPOUND_EXPR,TREE_TYPE (lhs),firstExpr,lhs);
-    return result;
-}
-
-/**
- * 1.TFirst var=get_object();
- * 2.TFirst var;
- *   var =  get_object();
- * 3.TFirst var;
- *   var = cond?obj:get_object();
- * 4 TFirst var = cond?obj:get_object();
- * 5.TFirst var;
- *   if(((var=get_object)).xxx=3)
- */
-
-static tree addUnref_cb00 (tree *tp, int *walk_subtrees, void *data)
-{
-   struct add_cleanup_data *dp = (struct add_cleanup_data *)data;
-   tree t = *tp;
-   if (TYPE_P (t))
-      *walk_subtrees = 0;
-   else if(TREE_CODE(t)==MODIFY_EXPR){
-     tree lhs=TREE_OPERAND (t, 0);
-     tree rhs=TREE_OPERAND (t, 1);
-     nboolean is0=isClass(lhs);
-     nboolean is1=isClass(rhs);
-     printf("addUnref_cb 00 %d %d\n",is0,is1);
-     aet_print_tree(lhs);
-     aet_print_tree(rhs);
-
-     if(is0 && is1){
-        if (TREE_CODE (rhs)==CALL_EXPR){
-            n_debug("objectreturn.c addUnref_cb 11 变量声明是一个类对象。并且被函数调用赋值。");
-            *tp = build_owned_assignment_expr(t);
-        }
-     }
-   }else if (TREE_CODE (t) == DECL_EXPR ){
-      tree var=DECL_EXPR_DECL (t);
-      nboolean is0=isClass(var);
-      if(is0){
-         tree call=DECL_INITIAL (var);
-         if (call && TREE_CODE (call)==CALL_EXPR){
-             n_debug("objectreturn.c addUnref_cb 22 有初始化。var:%p call:%p",var,call);
-            if(isClass(call)){
-                n_debug("objectreturn.c addUnref_cb 33 给变量加入clearup变量声明是一个类对象。并且有初始化。");
-            }
-         }
-      }
-   }
-   if (dp->visited->add (*tp))
-    *walk_subtrees = 0;
-   return NULL_TREE;
-}
-
-/**
- * 处理变量初始化：
- * TFirst var = getdata();
- * 转换为：
- * TFirst var = getdata();
- * var.unref();
- * 注意：DECL_EXPR 不能直接传给 build_owned_assignment_expr。
- */
-static tree build_owned_decl_expr (tree declExpr)
-{
-    location_t loc;
-    tree var;
-    tree init;
-    tree unrefExpr;
-    tree stmtList = NULL_TREE;
-    if (!declExpr || TREE_CODE (declExpr) != DECL_EXPR)
-        return declExpr;
-
-    var = DECL_EXPR_DECL (declExpr);
-    if (!var || !VAR_P (var))
-        return declExpr;
-
-    /*
-     * 获取变量初始化表达式。
-     */
-    init = DECL_INITIAL (var);
-    /*
-     * 目前先处理直接函数调用。
-     */
-    if (TREE_CODE (init) != CALL_EXPR)
-        return declExpr;
-
-    loc = EXPR_LOCATION (declExpr);
-
-    n_debug ("objectreturn.c build_owned_decl_expr "
-             "变量初始化需要调整引用计数 var:%p init:%p",
-             var, init);
-    /*
-     * 构造：
-     * (&var)->unref(&var)
-     */
-    unrefExpr = buildUnrefCall (var);
-    if (!unrefExpr)
-        return declExpr;
-    /*
-     * 保留原始声明。
-     */
-    append_to_statement_list (declExpr, &stmtList);
-    /*
-     * 声明初始化完成之后执行 unref。
-     */
-    append_to_statement_list (unrefExpr, &stmtList);
-    return stmtList;
-}
-
-static tree addUnref_cb (tree *tp, int *walk_subtrees, void *data)
-{
-   struct add_cleanup_data *dp =  (struct add_cleanup_data *) data;
-   tree t = *tp;
-   if (!t)
-      return NULL_TREE;
-
-   if (TYPE_P (t)){
-      *walk_subtrees = 0;
-      return NULL_TREE;
-   }
-
-   /*
-   * 先判断当前节点是否已经访问过。
-   */
-   if (dp->visited->add (t)){
-      *walk_subtrees = 0;
-      return NULL_TREE;
-   }
-   /*
-    * TFirst var;
-    * var = getdata();
-    */
-   if (TREE_CODE (t) == MODIFY_EXPR){
-      tree lhs = TREE_OPERAND (t, 0);
-      tree rhs = TREE_OPERAND (t, 1);
-
-      nboolean is0 = isClass (lhs);
-      nboolean is1 = isClass (rhs);
-
-      if (is0 && is1 && TREE_CODE (rhs) == CALL_EXPR){
-         n_debug ("objectreturn.c addUnref_cb 00 modify_expr。");
-         tree newExpr = build_owned_assignment_expr (t);
-         if (newExpr && newExpr != t){
-            *tp = newExpr;
-            /*
-            * 关键：
-            * 不再遍历新生成的 COMPOUND_EXPR。
-            *
-            * 它内部包含原来的 MODIFY_EXPR，
-            * 如果继续遍历，会再次触发替换。
-            */
-            *walk_subtrees = 0;
-            return NULL_TREE;
-         }
-      }
-   }else if (TREE_CODE (t) == DECL_EXPR){
-      /*
-      * TFirst var = getdata();
-      */
-      if (TREE_CODE (t) == DECL_EXPR){
-         tree var = DECL_EXPR_DECL (t);
-         if (var && VAR_P (var) && isClass (var)){
-            tree init = DECL_INITIAL (var);
-            if (init && TREE_CODE (init) == CALL_EXPR && isClass (init)){
-               n_debug("objectreturn.c addUnref_cb 11 变量有初始值。");
-               tree newExpr = build_owned_decl_expr (t);
-               if (newExpr != t){
-                  *tp = newExpr;
-                  *walk_subtrees = 0;
-                  return NULL_TREE;
-               }
-            }
-         }
-      }
-   }
-   return NULL_TREE;
-}
-
 
 //////////////泛型块返回值--------------------------------------
 /**
@@ -749,7 +532,6 @@ static tree convertBlock(ObjectReturn *self,tree expr)
 }
 
 
-////////////////////-------------类变量返回值所有权转化-----------------------
 
 /**
  * 只有对象指针才能根据函数返回值声明转化
@@ -772,6 +554,8 @@ static tree   convertToIface(ObjectReturn *self,location_t loc,tree retExpr)
    return retExpr;
 }
 
+////////////////////-------------类变量返回值所有权转化-----------------------
+
 /**
  * retVal 返回值
  * 收集与函数返回值类型相同的aet类变量
@@ -783,38 +567,42 @@ static void collectReturnValue(ObjectReturn *self,tree retVal)
    //函数声明的返回类型
    ClassInfo *declInfo = class_mgr_get_class_info_by_record(class_mgr_get(), type);
    if(declInfo){
-      printf("transferOwnership 00 %s\n",declInfo->className.sysName);
       ClassInfo *returnInfo = class_mgr_get_class_info_by_record(class_mgr_get(), TREE_TYPE(retVal));
       if(returnInfo && returnInfo ==declInfo){
-         printf("transferOwnership 11 %s\n",returnInfo->className.sysName);
-         //查找retExpr是不是自带cleanup
-         aet_print_tree(retVal);
          n_ptr_array_add(self->returnValArray,retVal);
       }
    }
 }
 
+
+typedef struct _CleanupData
+{
+   tree finallyExpr;
+   tree var;
+   nboolean remove;
+}CleanupData;
+
 /**
  * 带cleanup的变量缓存到 arrays
  */
-static void addVarWithCleanup(NPtrArray *arrays,tree var)
+static void addVarWithCleanup(NPtrArray *arrays,CleanupData *data)
 {
    int i;
    nboolean find = FALSE;
    for(i=0;i<arrays->len;i++){
-      tree item=n_ptr_array_index(arrays,i);
-      if(var==item){
+      CleanupData *item=n_ptr_array_index(arrays,i);
+      if(data->var==item->var){
          find = TRUE;
          break;
       }
    }
    if(!find)
-      n_ptr_array_add(arrays,var);
+      n_ptr_array_add(arrays,data);
 }
 
 /**
-*  找TRY_FINALLY_EXPR中清除语句
-*/
+ * 收集所有带cleanup的变量
+ */
 static tree collectVarWithCleanup_cb (tree *tp, int *walk_subtrees, void *data)
 {
    NPtrArray *arrays= (NPtrArray *)data;
@@ -824,71 +612,79 @@ static tree collectVarWithCleanup_cb (tree *tp, int *walk_subtrees, void *data)
    else if (TREE_CODE (t) == TRY_FINALLY_EXPR){
       tree p1 = TREE_OPERAND (t, 1);
       tree varWithCleanup=getFinallyExprVar(p1);
-      if(varWithCleanup)
-         addVarWithCleanup(arrays,varWithCleanup);
+      if(varWithCleanup){
+         CleanupData *d=n_slice_new(CleanupData);
+         d->finallyExpr = t;
+         d->var = varWithCleanup;
+         d->remove = FALSE;
+         addVarWithCleanup(arrays,d);
+      }
    }
    return NULL_TREE;
 }
 
+
 /**
- * 是不是带cleanup的变量
+ * 从target_expr中取出变量 如:catObject
+    TFirst test(){
+      return new$ TFirst();
+  }
+  new$ TFirst(); 生成的代码如下
+ ({
+    TFirst catObject;
+    TFirst *_notv1_6TFirst1=(TFirst *)(&catObject);
+   ...
+   aet_goto_compile$ 20 catObject //指示加入cleanup
+   catObject;
+});
  */
-static nboolean isWithCleanupVar(tree var,NPtrArray *arrays)
+static tree getVarFromTargetExpr(tree target)
 {
-   int i;
-   for(i=0;i<arrays->len;i++){
-      tree cleanupVar = n_ptr_array_index(arrays,i);
-      if(cleanupVar == var)
-         return TRUE;
+   tree init = TREE_OPERAND (target, 1);
+   if(!init)
+      return target;
+   tree body = TREE_OPERAND (init, 1);
+   if(!body)
+      return target;
+   if(TREE_CODE(body) == STATEMENT_LIST){
+      tree_stmt_iterator tsi;
+      tree last_stmt = NULL_TREE;
+      for (tsi = tsi_start(body); !tsi_end_p(tsi); tsi_next(&tsi)){
+         last_stmt = tsi_stmt(tsi);
+      }
+      if(TREE_CODE(last_stmt)==TRY_FINALLY_EXPR){
+         //取出变量
+         tree p1 = TREE_OPERAND (last_stmt, 1);
+         tree varWithCleanup=getFinallyExprVar(p1);
+         return varWithCleanup;
+
+      }else{
+         return target;
+      }
    }
-   return FALSE;
+   return target;
 }
 
-static tree build_ref_return_expr (tree var)
+static tree getReturnVar (tree expr)
 {
-   location_t loc = DECL_SOURCE_LOCATION(var);
-   ClassFunc *refFunc = func_mgr_get_ref(func_mgr_get());
-   tree ref_field = refFunc->fieldDecl;
-   tree tfirst_type =TREE_TYPE(var);
+   while (expr){
+      switch (TREE_CODE (expr)){
+         case NOP_EXPR:
+         case CONVERT_EXPR:
+         case NON_LVALUE_EXPR:
+         case VIEW_CONVERT_EXPR:
+            expr = TREE_OPERAND (expr, 0);
+            break;
+         case TARGET_EXPR:
+            //找出返加变量
+            expr = getVarFromTargetExpr (expr);
+            break;
 
-   /* var.ref */
-   tree ref_component = build3_loc (loc,COMPONENT_REF,TREE_TYPE (ref_field),var,ref_field,NULL_TREE);
-
-   /* var.ref(var) */
-   vec<tree, va_gc> *argvec = NULL;
-   //转指针
-   tree varpointer=  build_unary_op (loc, ADDR_EXPR, var, FALSE);
-   //转成(AObject*)value
-   tree aobjectParm = build1 (NOP_EXPR, build_pointer_type(TREE_TYPE (ref_field)), varpointer);
-
-   vec_safe_push (argvec, aobjectParm);
-
-   tree ref_return_type = TREE_TYPE (TREE_TYPE (ref_component));
-
-
-   tree ref_ptr_type = TREE_TYPE (ref_component);
-   gcc_assert (TREE_CODE (ref_ptr_type) == POINTER_TYPE);
-
-   tree ref_func_type = TREE_TYPE (ref_ptr_type);
-   gcc_assert (TREE_CODE (ref_func_type) == FUNCTION_TYPE);
-
-   ref_return_type = TREE_TYPE (ref_func_type);
-
-   tree ref_call = build_call_vec (
-       ref_return_type,
-       ref_component,
-       argvec);
-
-
-   /* (TFirst *)var.ref(var) */
-   tree tfirst_ptr_type = build_pointer_type (tfirst_type);
-   aet_print_tree(tfirst_type);
-   aet_print_tree(ref_call);
-   tree cast_expr = fold_convert_loc (loc,tfirst_ptr_type,ref_call);
-
-   /* *((TFirst *)var.ref(var)) */
-   tree result = build1_loc (loc,INDIRECT_REF,tfirst_type,cast_expr);
-   return result;
+         default:
+            return VAR_P (expr) ? expr : NULL_TREE;
+      }
+   }
+   return NULL_TREE;
 }
 
 /**
@@ -902,73 +698,27 @@ static tree build_ref_return_expr (tree var)
  *
  * 不处理任意表达式内部的变量。
  */
-static tree transferReturnVar (tree expr,NPtrArray *cleanupArrays,tree returnType)
+static tree transferReturnVar_new (tree expr,NPtrArray *cleanupArrays,tree returnType)
 {
-  ClassInfo *varInfo;
-  ClassInfo *returnInfo;
-  if (!expr || !VAR_P (expr))
-    return expr;
-
-  if (!isWithCleanupVar (expr, cleanupArrays))
-    return expr;
-  varInfo = class_mgr_get_class_info_by_record (class_mgr_get (),TREE_TYPE (expr));
-  returnInfo = class_mgr_get_class_info_by_record (class_mgr_get (),returnType);
-  if (!varInfo || !returnInfo || varInfo != returnInfo)
-    return expr;
-
-  /*
-   * 构造：
-   *
-   *     *((T *) var.ref(...))
-   */
-  return build_ref_return_expr (expr);
-}
-
-/**
- * 只剥离常见的透明转换节点，获取实际返回变量。
- * 目前不在这里修改树，只用于识别表达式。
- */
-static tree getReturnVar (tree expr)
-{
-   while (expr){
-      switch (TREE_CODE (expr)){
-         case NOP_EXPR:
-         case CONVERT_EXPR:
-         case NON_LVALUE_EXPR:
-         case VIEW_CONVERT_EXPR:
-            expr = TREE_OPERAND (expr, 0);
-            break;
-
-         default:
-            return VAR_P (expr) ? expr : NULL_TREE;
+   if (!expr || !VAR_P (expr))
+      return expr;
+   int i;
+   for(i=0;i<cleanupArrays->len;i++){
+      CleanupData *d=n_ptr_array_index(cleanupArrays,i);
+      if(d->var == expr){
+         d->remove=TRUE;
+         break;
       }
    }
-   return NULL_TREE;
+   return expr;
 }
 
-/**
- * 处理返回表达式的右值。
- *
- * 支持：
- *
- *     return temp;
- *
- *     return condition ? temp1 : temp2;
- *
- * 对于透明转换包装，先识别其内部变量。
- *
- * 不递归任意表达式，避免错误处理：
- *
- *     return foo(temp);
- *     return temp1 + temp2;
- *     return temp.member;
- */
+
 static tree rewriteReturnValueExpr (tree expr, NPtrArray *cleanupArrays,tree returnType)
 {
    tree var;
    if (!expr)
       return expr;
-
    /*
    * 条件表达式：
    *     condition ? trueExpr : falseExpr
@@ -985,9 +735,10 @@ static tree rewriteReturnValueExpr (tree expr, NPtrArray *cleanupArrays,tree ret
    /*
    * 先检查是不是直接变量。
    */
-   if (VAR_P (expr))
-      return transferReturnVar (expr,cleanupArrays,returnType);
-
+   if (VAR_P (expr)){
+      tree tran = transferReturnVar_new (expr,cleanupArrays,returnType);
+      return expr;
+   }
    /*
    * 处理透明转换包装。
    *
@@ -999,10 +750,9 @@ static tree rewriteReturnValueExpr (tree expr, NPtrArray *cleanupArrays,tree ret
    * 这里保留原来的转换节点，只替换内部变量。
    */
    var = getReturnVar (expr);
-
    if (var){
       tree replacement;
-      replacement = transferReturnVar (var,cleanupArrays,returnType);
+      replacement = transferReturnVar_new (var,cleanupArrays,returnType);
       if (replacement != var){
          /*
          * 不能直接把 INDIRECT_REF 放进原来的转换节点，
@@ -1011,7 +761,7 @@ static tree rewriteReturnValueExpr (tree expr, NPtrArray *cleanupArrays,tree ret
          * 这里直接用新表达式替换整个转换表达式。
          * 仅适用于当前已经确认返回类型相同的情况。
          */
-         return replacement;
+         return expr;
       }
    }
    return expr;
@@ -1066,7 +816,7 @@ static tree transferOwnership_cb (tree *tp, int *walk_subtrees, void *data)
       /*
       * 处理右值。
       */
-      TREE_OPERAND (expr, 1) = rewriteReturnValueExpr (rhs,cleanupArrays,returnType);
+      rewriteReturnValueExpr (rhs,cleanupArrays,returnType);
    }
 
    /*
@@ -1077,37 +827,130 @@ static tree transferOwnership_cb (tree *tp, int *walk_subtrees, void *data)
    return NULL_TREE;
 }
 
+
+static bool replace_try_finally_in_tree (tree expr, tree target);
+
+static bool replace_try_finally_in_stmt_list (tree stmt_list, tree target)
+{
+   if (TREE_CODE (stmt_list) != STATEMENT_LIST)
+      return false;
+
+   tree_stmt_iterator tsi;
+   for (tsi = tsi_start (stmt_list); !tsi_end_p (tsi); tsi_next (&tsi)){
+      tree stmt = tsi_stmt (tsi);
+
+      if (stmt == target){
+         tree try_body = TREE_OPERAND (stmt, 0);
+         if (TREE_CODE (try_body) != STATEMENT_LIST)
+            return false;
+
+         /*
+         * 将 try_body 中的语句转移到当前 TRY_FINALLY_EXPR 的位置。
+         */
+         tree_stmt_iterator inner = tsi_start (try_body);
+         while (!tsi_end_p (inner)){
+            tree inner_stmt = tsi_stmt (inner);
+            /* 先从原来的 STATEMENT_LIST 中移除。 */
+            tsi_delink (&inner);
+            /* 再插入到 TRY_FINALLY_EXPR 之前。 */
+            tsi_link_before (&tsi, inner_stmt, TSI_SAME_STMT);
+         }
+         /* 删除原来的 TRY_FINALLY_EXPR。 */
+         tsi_delink (&tsi);
+         return true;
+      }
+
+      if (replace_try_finally_in_tree (stmt, target))
+         return true;
+   }
+
+   return false;
+}
+
+static bool replace_try_finally_in_tree (tree expr, tree target)
+{
+    if (!expr)
+        return false;
+
+    switch (TREE_CODE (expr)){
+        case STATEMENT_LIST:
+            return replace_try_finally_in_stmt_list (expr, target);
+
+        case BIND_EXPR:
+            return replace_try_finally_in_tree (BIND_EXPR_BODY (expr), target);
+        case TARGET_EXPR:
+            return replace_try_finally_in_tree (TREE_OPERAND (expr, 1), target);
+        case TRY_FINALLY_EXPR:
+        case TRY_CATCH_EXPR:
+            if (replace_try_finally_in_tree (TREE_OPERAND (expr, 0), target))
+                return true;
+            if (replace_try_finally_in_tree (TREE_OPERAND (expr, 1), target))
+                return true;
+            break;
+        case RETURN_EXPR:
+           return replace_try_finally_in_tree (TREE_OPERAND (expr, 0), target);
+        case MODIFY_EXPR:
+           return replace_try_finally_in_tree (TREE_OPERAND (expr, 1), target);
+        default:
+            break;
+    }
+
+    return false;
+}
+
+static void removeTryFinallyExpr(NPtrArray * cleanupArrays,tree fndecl)
+{
+   tree body = DECL_SAVED_TREE (fndecl);
+   int i;
+   for(i=0;i<cleanupArrays->len;i++){
+      CleanupData *d=n_ptr_array_index(cleanupArrays,i);
+      if(d->remove && d->finallyExpr){
+         replace_try_finally_in_tree (body, d->finallyExpr);
+      }
+   }
+}
+
+static void freeCleanupData_cb(CleanupData *data)
+{
+   n_slice_free(CleanupData,data);
+}
+
 /**
  * 在 finish_function 阶段执行。
- *
  * 处理过程：
- *
  * 1. 如果函数没有需要处理的 AET 类返回值，直接返回。
  * 2. 收集所有具有 cleanup 的局部变量。
  * 3. 遍历 RETURN_EXPR。
- * 4. 对返回的 cleanup 变量增加一次引用。
- * 5. 保留原来的 TRY_FINALLY_EXPR。
- *
- * 因此函数退出时，局部变量仍然正常执行 unref()。
+ * 4. 清除 TRY_FINALLY_EXPR中的 cleanup,并把  TRY_FINALLY_EXPR的操作数0的语句取出后
+ * 加入到当前statment_list中。
+ * 5. 移走 TRY_FINALLY_EXPR。
+ * 因此函数退出时，局部变量不会执行cleanup
+ * 对于设备函数中返回的类变量，还是加入的是主机的unref,在mtcsclones时，再替换
+ * 因为一个函数有可能是host和device,所以在这里不能决定替换成unref_for_device
  */
 void  object_return_finish_function(ObjectReturn *self,tree fndecl)
 {
-   //改变所有板的返回值变量，在当前函数中没有返回值是类变量的，什么都不做
+   //改变所有权的返回值变量，在当前函数中没有返回值是类变量的，什么都不做
+   //returnValArray>0说明有aet类的返回值
    if(self->returnValArray->len>0){
-      NPtrArray *cleanupArrays = n_ptr_array_new();
+      //1.收集所有带cleanup的变量
+      NPtrArray *cleanupArrays = n_ptr_array_new_with_free_func(freeCleanupData_cb);
       walk_tree (&DECL_SAVED_TREE (fndecl), collectVarWithCleanup_cb, cleanupArrays, NULL);
       if(cleanupArrays->len>0){
-         //现在我们已经有了带cleanup的变量，并且也有了返回值变量，可以在return_expr中转移所有权了
+         //现在我们已经有了带cleanup的变量，标记这些变量是从return_expr来的
+         n_debug("现在已经有了带cleanup的变量，找出那些变量是从return_expr来的 %d\n",cleanupArrays->len);
          walk_tree (&DECL_SAVED_TREE (fndecl), transferOwnership_cb, cleanupArrays, NULL);
+         removeTryFinallyExpr(cleanupArrays,fndecl);
       }
       n_ptr_array_remove_range(self->returnValArray,0,self->returnValArray->len);
       n_ptr_array_unref(cleanupArrays);
    }
+
    //接收所有权转移的变量
    if(self->varArray->len>0){
-      NPtrArray *arras=n_ptr_array_new();
+      NPtrArray *arrays=n_ptr_array_new();
       struct add_cleanup_data data;
-      data.dataArray = arras;
+      data.dataArray = arrays;
       data.visited = new hash_set<tree>;
       walk_tree (&DECL_SAVED_TREE (fndecl), readyCleanup_cb, &data, NULL);
       delete data.visited;
@@ -1116,26 +959,13 @@ void  object_return_finish_function(ObjectReturn *self,tree fndecl)
       data1.visited = new hash_set<tree>;
       walk_tree (&DECL_SAVED_TREE (fndecl), addCleanupFunc_cb, &data1, NULL);
       delete data1.visited;
-
-      struct add_cleanup_data data2;
-      data2.dataArray = data.dataArray;
-      data2.visited = new hash_set<tree>;
-      walk_tree (&DECL_SAVED_TREE (fndecl), addUnref_cb, &data2, NULL);
-      delete data2.visited;
-      n_ptr_array_remove_range(self->varArray,0,self->varArray->len);
-      n_ptr_array_unref(arras);
-
+      n_ptr_array_unref(arrays);
    }
 }
 
-tree   object_return_convert(ObjectReturn *self,location_t loc,tree retVal)
-{
-   retVal = convertBlock(self,retVal);
-   retVal = convertToIface(self,loc,retVal);
-   collectReturnValue(self,retVal);
-   return retVal;
-}
-
+/**
+ * 加入返回变量
+ */
 void object_return_add_var(ObjectReturn *self,location_t loc,tree var)
 {
    if(!VAR_P(var))
@@ -1156,6 +986,19 @@ void object_return_add_var(ObjectReturn *self,location_t loc,tree var)
    }
 }
 
+/**
+ * 返回表达式，可能的三种处理
+ * 1.转化为tls变量
+ * 2.转化接口
+ * 3.收集返回变量，为cleanup处理准备
+ */
+tree   object_return_convert(ObjectReturn *self,location_t loc,tree retVal)
+{
+   retVal = convertBlock(self,retVal);
+   retVal = convertToIface(self,loc,retVal);
+   collectReturnValue(self,retVal);
+   return retVal;
+}
 
 ObjectReturn *object_return_get()
 {

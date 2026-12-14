@@ -139,6 +139,8 @@ void mtcs_cfg_context_change_gimple_state(MtcsCfgContext *self);
 void mtcs_cfg_context_change_rtl_state(MtcsCfgContext *self);
 void mtcs_cfg_context_change_layout_state(MtcsCfgContext *self);
 int  mtcs_cfg_context_get_state(MtcsCfgContext *self);
+//原型 create_empty_bb cfghooks.h cfghooks.cc
+basic_block mtcs_cfg_context_create_empty_bb (MtcsCfgContext *self,basic_block after);
 
 #endif
 

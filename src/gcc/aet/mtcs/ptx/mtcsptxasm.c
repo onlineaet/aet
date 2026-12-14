@@ -266,8 +266,8 @@ static char *outputPromoteDecl_cb (MtcsAsm *mtcsAsm,const_tree decl,const char *
 
    unsigned HOST_WIDE_INT elt_size = int_size_in_bytes (type);
 
-   mtcs_mode elt_mode =TYPE_MODE (type) == mtcsMode->modes.M_BLKmode ?mtcs_mode_get_Pmode(mtcsMode) :mtcsMode->modes.M_DImode;
-   const char *ptx_type = mtcs_mode_get_type/*!nvptx_ptx_type_from_mode*/ (mtcsMode,TYPE_MODE (type), true);
+   mtcs_mode elt_mode =TYPE_MODE (type) == mtcsMode->modes.M_BLKmode
+         ?mtcs_mode_get_Pmode(mtcsMode) :mtcsMode->modes.M_DImode;
 
    elt_size |= mtcs_mode_get_size/*GET_MODE_SIZE*/(mtcsMode,elt_mode);
    elt_size &= -elt_size; /* Extract LSB set.  */
@@ -278,8 +278,8 @@ static char *outputPromoteDecl_cb (MtcsAsm *mtcsAsm,const_tree decl,const char *
    elt_size. */
    int remaining = (size + elt_size - 1) / elt_size;
    NString *asmStr=n_string_new("");
-   n_string_append_printf(asmStr, "%s .align %d .u" HOST_WIDE_INT_PRINT_UNSIGNED " ",section, align / BITS_PER_UNIT,elt_size * BITS_PER_UNIT);
-   //n_string_append_printf(asmStr, "%s .align %d %s ",section, align / BITS_PER_UNIT,ptx_type);
+   n_string_append_printf(asmStr, "%s .align %d .u" HOST_WIDE_INT_PRINT_UNSIGNED " ",
+         section, align / BITS_PER_UNIT,elt_size * BITS_PER_UNIT);
 
    const char *resolveName = mtcs_asm_assemble_name_resolve(mtcsAsm,name);
    char asmName[255];

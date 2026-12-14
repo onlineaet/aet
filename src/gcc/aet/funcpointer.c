@@ -55,7 +55,6 @@ static int getParams(tree funcType,int *varargs)
    for (tree al = TYPE_ARG_TYPES (funcType); al; al = TREE_CHAIN (al)){
       tree type=TREE_VALUE(al);
       if(type == void_type_node){
-         // printf("有void_type_node count:%d\n",count);
          *varargs=0;
          break;
       }
@@ -70,7 +69,6 @@ static int getParamTree(tree funcType,tree *results)
    for (tree al = TYPE_ARG_TYPES (funcType); al; al = TREE_CHAIN (al)){
       tree type=TREE_VALUE(al);
       if(type == void_type_node){
-         // printf("有void_type_node count:%d\n",count);
          break;
       }
       results[count]=type;

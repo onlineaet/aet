@@ -355,20 +355,6 @@ static int  matchTree(tree lhtype,tree rhs,tree origRhType,int errortype)
          if(rightInfo!=NULL && class_info_is_root(rightInfo) && isIfaceToCalss(rhs)){
             return 1;
          }
-         tree currentDecl=current_function_decl;//匹配第五种情况
-         if(aet_utils_valid_tree(currentDecl)){
-            char *funcName=IDENTIFIER_POINTER(DECL_NAME(currentDecl));
-            char *sysName=aet_utils_get_sys_name_from_init_method(funcName);
-            if(sysName!=NULL){
-               ClassRelationship ship1=  class_mgr_relationship(class_mgr_get(),sysName,rightObjectName->className.sysName);
-               ClassRelationship ship2=  class_mgr_relationship(class_mgr_get(),sysName,leftObjectName->className.sysName);
-               n_free(sysName);
-               //说明sysName是rightObjectName的儿子，同时也实现了接口leftObjectName，但它的实现方法在父类rightObjectName中
-               if(ship1==CLASS_RELATIONSHIP_CHILD && ship2==CLASS_RELATIONSHIP_IMPL){
-                  return 1;
-               }
-            }
-         }
       }
    }
 

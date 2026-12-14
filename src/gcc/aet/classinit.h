@@ -41,17 +41,34 @@ typedef struct _ClassInit ClassInit;
 struct _ClassInit
 {
 	AetParser *parser;
+	NHashTable *fieldsTable;
 };
 
-#define CONTINUE_CREATE_SUPER_FUNC_DECL "continue-super-func-decl"
 
 ClassInit *class_init_new();
-void       class_init_create_init_decl(ClassInit *self,location_t loc,ClassName *className);
 char      *class_init_modify_root_object_free_child(ClassInit *self,ClassName *className,char *varName);
-void       class_init_create_init_define_for_interface(ClassInit *self,char *sysName,NString *buf);
-//创建函数定义 void * TFirst_init_1234ergR5678_TFirst(TFirst *self)
-char      *class_init_create_init_func(ClassInit *self,ClassName *className);
+/**
+ * 创建类的函数表名
+ */
+void class_init_create_func_table_name(char *name,char *sysName);
+void class_init_create_func_table_name_for_string(char *name,char *sysName);
 
+/**
+ * 创建函数表变量
+ * 如:extern unsigned long  functable[]; 大小不定
+ * 当编译完类实现impl后，生成函数表内容
+ */
+tree  class_init_create_func_table_decl(ClassInit *self,location_t loc,ClassName *className);
+char *class_init_create_func_table_codes(ClassInit *self,ClassName *className);
+int   class_init_get_func_table_index(ClassInit *self,ClassName *className,char *rawMangleName);
+
+//创建类中的静态初始化函数声明
+void class_init_create_static_init_func_decl(ClassInit *self,ClassName *className,NString *codes);
+void class_init_create_static_init_func_define(ClassInit *self,ClassName *className,NString *codes);
+//设备类对象的初始化方法，创建该方法是因为有设备构造函数存在__device__ 构造函数
+void class_init_create_static_init_func_define_for_device(ClassInit *self,ClassName *className,NString *codes);
+//覆盖AObject的unref方法
+char *class_init_coverage_undef_for_device(ClassInit *self,ClassName *className,char *varName);
 
 #endif
 

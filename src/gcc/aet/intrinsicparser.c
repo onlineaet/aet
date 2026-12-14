@@ -105,9 +105,8 @@ static void targetIntrinsicFunc_cb(tree fndecl,void *userData)
    //获取target,version ,diretcive
    ClassInfo *info = class_mgr_get_class_info_by_class_name(class_mgr_get(),classParser->currentClassName);
    gcc_assert(info && class_info_is_mic(info));
-   tree intrinsicAtt=  class_info_get_mic_attribute(info);
-
-   gcc_assert(intrinsicAtt);
+   tree micAttr=  class_info_get_mic_attribute(info);
+   gcc_assert(micAttr);
    int device = mtcs_info_get_and_check_func_type(fndecl,DECL_SOURCE_LOCATION(fndecl));
    if(device!=MTCS_FUNC_DEVICE)
       return;
@@ -115,18 +114,8 @@ static void targetIntrinsicFunc_cb(tree fndecl,void *userData)
    //合并到 mtcs_intrinsic_class,然后加入到fndecl的属性中
    tree intrinsic = NULL_TREE;
    tree list = NULL_TREE;
-
-   int ix=0;
-   for (tree a = TREE_VALUE (intrinsicAtt); a; a = TREE_CHAIN (a)){
-      tree d = TREE_VALUE (a);
-      list=tree_cons (NULL_TREE, d, list);
-      ix++;
-   }
-   if(ix==0){
-      list=tree_cons (NULL_TREE, get_identifier("param1"), list);
-      list=tree_cons (NULL_TREE, get_identifier("param2"), list);
-   }else if(ix==1){
-      list=tree_cons (NULL_TREE, get_identifier("param2"), list);
+   for (tree a = micAttr; a; a = TREE_CHAIN (a)){
+      list=tree_cons (NULL_TREE, TREE_VALUE(a), list);
    }
    char *pragamName=self->mtcsIntrinsic.directives;
    if(!pragamName)
@@ -142,12 +131,6 @@ static void targetIntrinsicFunc_cb(tree fndecl,void *userData)
       attrs=chainon (attrs, intrinsic);
    }
    DECL_ATTRIBUTES (fndecl) = attrs;
-   /*
-   tree mtcs=lookup_attribute (MTCS_DEVICE_STR, DECL_ATTRIBUTES (fndecl));
-   tree mtcs1=lookup_attribute (MTCS_INTRINSIC_FUNCTION_DECL, DECL_ATTRIBUTES (fndecl));
-   printf("mic 的 func attributexxx 22\n");
-   aet_print_tree(mtcs1);
-   */
 }
 
 /**
@@ -159,10 +142,6 @@ static void mtcs_intrinsic_pragma_cb (cpp_reader *)
    location_t loc;
    pragma_lex (&x,&loc);
    const char *name =x?TREE_STRING_POINTER (x):NULL;
-   //  if (strcmp (name, "arm_sve.h") == 0)
-   //    aarch64_sve::handle_arm_sve_h (false);
-   //  else
-   //  error ("unknown %<#pragma mtcs operation%> option %qs", name);
    ClassParser *classParser  = class_parser_get();
    if(classParser->state!=CLASS_STATE_FIELD){
       error_at(loc,"#pragma mtcs intrinsic 只能用在类声明中。");

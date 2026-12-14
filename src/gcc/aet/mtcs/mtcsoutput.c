@@ -255,6 +255,9 @@ void mtcs_output_asm_insn (MtcsOutput *self,const char *templ, rtx *operands)
    if (*templ == 0)
       return;
    memset (opoutput, 0, sizeof opoutput);
+
+   //修复 bug 104
+   mtcs_output_need_change_mem_si_to_sf(self,templ,operands);
    p = templ;
    putc ('\t', mtcsAsm->asmFile);
    while ((c = *p++))
@@ -273,7 +276,6 @@ void mtcs_output_asm_insn (MtcsOutput *self,const char *templ, rtx *operands)
             if ASSEMBLER_DIALECT defined and these characters have a special
             meaning as dialect delimiters.*/
             if (*p == '%'){
-               n_debug("mtcsoutput.c mtcs_output_asm_insn 00 templ:%s 单个字符 %c\n",templ,*p);
                putc (*p, mtcsAsm->asmFile);
                p++;
             }
@@ -314,9 +316,9 @@ void mtcs_output_asm_insn (MtcsOutput *self,const char *templ, rtx *operands)
                      putc ('-', mtcsAsm->asmFile);
                      mtcs_output_addr_const (self, operands[opnum]);
                   }
-               }else{
+               }else
                   mtcs_output_output_operand/*!output_operand*/(self,operands[opnum], letter);
-               }
+
 
                if (!opoutput[opnum])
                   oporder[ops++] = opnum;
@@ -330,7 +332,6 @@ void mtcs_output_asm_insn (MtcsOutput *self,const char *templ, rtx *operands)
                unsigned long opnum;
                char *endptr;
                opnum = strtoul (p, &endptr, 10);
-               n_debug("mtcsoutput.c mtcs_output_asm_insn 11 templ:%s 单个字符 %c\n",templ,*p);
                if (this_is_asm_operands && opnum >= self->insn_noperands)
                   mtcs_output_operand_lossage (self,"operand number out of range");
                else
@@ -347,9 +348,14 @@ void mtcs_output_asm_insn (MtcsOutput *self,const char *templ, rtx *operands)
             punctuation character alone, with no operand.  The
             TARGET_PRINT_OPERAND hook decides what is actually done.  */
             else if (target_asm_out_print_operand_punct_valid_p/*!targetm.asm_out.print_operand_punct_valid_p*/
-                  (mtcsMachine->asmOut,(unsigned char) *p))
+                  (mtcsMachine->asmOut,(unsigned char) *p)){
+               //如果 templ是%.  ld%A1%u1 %0, %1;
+               //mtcs_output_output_operand
+               //-->target_asm_out_print_operand/*!targetm.asm_out.print_operand*/(mtcsMachine->asmOut,x, code);
+               //-->printOperand_cb(targetptxasmout.c)
+               //-->mtcs_ptx_output_print_operand 不输出任何内容直接返回
                mtcs_output_output_operand/*!output_operand*/(self,NULL_RTX, *p++);
-            else
+            }else
                mtcs_output_operand_lossage (self,"invalid %%-code");
             break;
 
@@ -668,9 +674,6 @@ const char * mtcs_output_get_insn_template (MtcsOutput *self,int code, rtx_insn 
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsRecog  *mtcsRecog=mtcs_target_get_recog(mtcsTarget);
-   n_debug("mtcsoutput.c mtcs_output_get_insn_template :code:%d insn:%p outputformat:%d\n",
-         code,insn,self->insn_data[code].output_format);
-   mtcs_print_rtl_single(stderr,insn);
 
    switch (self->insn_data[code].output_format){
       case INSN_OUTPUT_FORMAT_SINGLE:
@@ -877,8 +880,13 @@ void mtcs_output_output_operand (MtcsOutput *self,rtx x, int code ATTRIBUTE_UNUS
 
    int   firstPseudoRegister= mtcs_reg_get_first_pseudo_register/*!FIRST_PSEUDO_REGISTER*/(mtcsReg);
 
-   if (x && GET_CODE (x) == SUBREG)
-      x = alter_subreg (&x, true);
+   if (x && GET_CODE (x) == SUBREG){
+      n_debug("mtcsoutput.c mtcs_output_output_operand 00 SUBREG\n");
+      mtcs_print_rtl(stderr,x);
+      x = mtcs_output_alter_subreg/*!alter_subreg*/(self,&x, true);
+      n_debug("mtcsoutput.c mtcs_output_output_operand 11 SUBREG\n");
+      mtcs_print_rtl(stderr,x);
+   }
 
    /* X must not be a pseudo reg.  */
    if (!mtcsTarget/*!targetm.no_register_allocation*/->no_register_allocation)
@@ -1221,3 +1229,9 @@ void mtcs_output_debug_file(MtcsOutput *self,int emitted_number,char *fileName)
 {
     self->output_debug_file(self,emitted_number,fileName);
 }
+
+nboolean mtcs_output_need_change_mem_si_to_sf(MtcsOutput *self,const char *templ, rtx *operands)
+{
+   return self->needChangeMemSIToSF(self,templ,operands);
+}
+

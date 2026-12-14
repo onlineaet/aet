@@ -68,6 +68,9 @@
 #include "fold-const.h"
 #include "dwarf2out.h"
 #include "common/common-targhooks.h"
+#include "gimple.h"
+#include "tree-cfg.h"
+#include "tree-eh.h"
 
 #include "cfganal.h"
 #include "cfgcleanup.h"
@@ -485,6 +488,61 @@ void mtcs_cfg_scale_strictly_dominated_blocks (MtcsCfg *self,basic_block bb,
          son->count = son->count.apply_scale (num, den);
          worklist.safe_push (son);
       }
+}
+
+//原型 make_eh_dispatch_edges tree-eh.h tree-eh.cc
+bool mtcs_cfg_make_eh_dispatch_edges (MtcsCfg *self,geh_dispatch *stmt)
+{
+   eh_region r;
+   eh_catch c;
+   basic_block src, dst;
+
+   r = get_eh_region_from_number (gimple_eh_dispatch_region (stmt));
+   src = gimple_bb (stmt);
+
+   switch (r->type){
+      case ERT_TRY:
+         for (c = r->u.eh_try.first_catch; c ; c = c->next_catch){
+            dst = label_to_block (cfun, c->label);
+            mtcs_cfg_make_edge/*!make_edge*/(self,src, dst, 0);
+
+            /* A catch-all handler doesn't have a fallthru.  */
+            if (c->type_list == NULL)
+               return false;
+         }
+         break;
+
+      case ERT_ALLOWED_EXCEPTIONS:
+         dst = label_to_block (cfun, r->u.allowed.label);
+         mtcs_cfg_make_edge/*!make_edge*/(self,src, dst, 0);
+         break;
+
+      default:
+         gcc_unreachable ();
+   }
+
+   return true;
+}
+
+/* Create the single EH edge from STMT to its nearest landing pad,
+   if there is such a landing pad within the current function.  */
+//原型 make_eh_edge tree-eh.h tree-eh.cc
+edge mtcs_cfg_make_eh_edge (MtcsCfg *self,gimple *stmt)
+{
+   basic_block src, dst;
+   eh_landing_pad lp;
+   int lp_nr;
+
+   lp_nr = lookup_stmt_eh_lp (stmt);
+   if (lp_nr <= 0)
+      return NULL;
+
+   lp = get_eh_landing_pad_from_number (lp_nr);
+   gcc_assert (lp != NULL);
+
+   src = gimple_bb (stmt);
+   dst = label_to_block (cfun, lp->post_landing_pad);
+   return mtcs_cfg_make_edge/*!make_edge*/(self,src, dst, EDGE_EH);
 }
 
 

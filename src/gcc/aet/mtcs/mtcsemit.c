@@ -246,8 +246,8 @@ void mtcs_emit_add_insn (MtcsEmit *self,rtx_insn *insn)
   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
   MtcsFunc   *mtcsFunc=mtcs_target_get_func(mtcsTarget);
   MtcsRtlData *mtcsRtlData=mtcs_func_get_rtl_data(mtcsFunc);
-  n_debug("mtcsemit.c mtcs_emit_add_insn -- %p  %d %s %s UID:%d\n",
-        insn,GET_CODE(insn),GET_RTX_NAME(GET_CODE(insn)),GET_RTX_FORMAT (GET_CODE (insn)),INSN_UID(insn));
+  //n_debug("mtcsemit.c mtcs_emit_add_insn -- %p  %d %s %s UID:%d\n",
+       // insn,GET_CODE(insn),GET_RTX_NAME(GET_CODE(insn)),GET_RTX_FORMAT (GET_CODE (insn)),INSN_UID(insn));
   rtx_insn *prev = mtcs_rtl_data_get_last_insn/*!get_last_insn*/(mtcsRtlData);
   link_insn_into_chain(insn, prev, NULL);/*link_insn_into_chain (insn, prev, NULL);*/
   if (mtcs_rtl_data_get_insns (mtcsRtlData) == NULL)

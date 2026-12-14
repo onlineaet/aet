@@ -41,10 +41,15 @@
 #include "rtl-iter.h"
 #include "cgraph.h"
 #include "ipa-utils.h"
+#include "stringpool.h"
+#include "value-range.h"
+#include "tree-ssanames.h"
+#include "tree-dfa.h"
 
 #include "mtcsalias.h"
 #include "mtcstarget.h"
 #include "mtcsprintrtl.h"
+#include "aet/aetprinttree.h"
 
 /* The aliasing API provided here solves related but different problems:
 
@@ -187,8 +192,6 @@ static int compare_base_symbol_refs (MtcsAlias *self,const_rtx, const_rtx, HOST_
   (REGNO (X) < vec_safe_length (self->reg_base_value)       \
    ? (*self->reg_base_value)[REGNO (X)] : 0)
 
-
-
 /* Build a decomposed reference object for querying the alias-oracle
    from the MEM rtx and store it in *REF.
    Returns false if MEM is not suitable for the alias-oracle.  */
@@ -278,7 +281,7 @@ static bool rtx_refs_may_alias_p (MtcsAlias *self,const_rtx x, const_rtx mem, bo
    || !ao_ref_from_mem(self,&ref2, mem))
    return true;
 
-   return refs_may_alias_p_1 (&ref1, &ref2,
+   return mtcs_alias_refs_may_alias_p_1/*!refs_may_alias_p_1*/(self,&ref1, &ref2,
      tbaa_p
      && mtcs_rtl_get_mem_alias/*!MEM_ALIAS_SET*/(mtcsRTL,x) != 0
      && mtcs_rtl_get_mem_alias/*!MEM_ALIAS_SET*/(mtcsRTL,mem) != 0);
@@ -292,8 +295,8 @@ bool mtcs_alias_refs_same_for_tbaa_p (MtcsAlias *self,tree earlier, tree later)
   ao_ref earlier_ref, later_ref;
   ao_ref_init (&earlier_ref, earlier);
   ao_ref_init (&later_ref, later);
-  alias_set_type earlier_set = ao_ref_alias_set (&earlier_ref);
-  alias_set_type later_set = ao_ref_alias_set (&later_ref);
+  alias_set_type earlier_set = mtcs_alias_ao_ref_alias_set/*!ao_ref_alias_set*/(self,&earlier_ref);
+  alias_set_type later_set = mtcs_alias_ao_ref_alias_set/*!ao_ref_alias_set*/(self,&later_ref);
   if (!(earlier_set == later_set || mtcs_alias_alias_set_subset_of/*!alias_set_subset_of*/(self,later_set, earlier_set)))
     return false;
   alias_set_type later_base_set = ao_ref_base_alias_set (&later_ref);
@@ -325,7 +328,6 @@ bool mtcs_alias_mems_same_for_tbaa_p (MtcsAlias *self,rtx earlier, rtx later)
    such an entry, or NULL otherwise.  */
 static inline alias_set_entry * get_alias_set_entry (MtcsAlias *self,alias_set_type alias_set)
 {
-   //fprintf(stderr,"mtcsalias.c get_alias_set_entry  00 %d\n",alias_set);
    return (*self->alias_sets)[alias_set];
 }
 
@@ -414,13 +416,11 @@ bool mtcs_alias_alias_sets_conflict_p (MtcsAlias *self,alias_set_type set1, alia
 {
    alias_set_entry *ase1;
    alias_set_entry *ase2;
-  // fprintf(stderr,"mtcsalias.c mtcs_alias_alias_sets_conflict_p 00 %d %d len:%d %d\n",
+   //fprintf(stderr,"mtcsalias.c mtcs_alias_alias_sets_conflict_p 00 %d %d len:%d %d\n",
         // set1,set2,self->alias_sets->length(),vec_safe_length(self->alias_sets));
    /* The easy case.  */
    if (mtcs_alias_alias_sets_must_conflict_p/*!alias_sets_must_conflict_p*/(self,set1, set2))
       return true;
-   fprintf(stderr,"mtcsalias.c mtcs_alias_alias_sets_conflict_p 11 %d %d\n",set1,set2);
-
    /* See if the first alias set is a subset of the second.  */
    ase1 = get_alias_set_entry(self,set1);
    if (ase1 != 0  && ase1->children && ase1->children->get (set2)){
@@ -584,17 +584,13 @@ bool mtcs_alias_ends_tbaa_access_path_p (MtcsAlias *self,const_tree t)
 tree mtcs_alias_component_uses_parent_alias_set_from (MtcsAlias *self,const_tree t)
 {
    const_tree found = NULL_TREE;
-
    while (handled_component_p (t)){
       if (mtcs_alias_ends_tbaa_access_path_p/*!ends_tbaa_access_path_p*/(self,t))
          found = t;
-
       t = TREE_OPERAND (t, 0);
    }
-
    if (found)
       return TREE_OPERAND (found, 0);
-
    return NULL_TREE;
 }
 
@@ -641,16 +637,13 @@ alias_set_type mtcs_alias_get_deref_alias_set (MtcsAlias *self,tree t)
    aliases everything else.  */
    if (!mtcsOptionsItem->x_flag_strict_aliasing)
       return 0;
-
    alias_set_type set = get_deref_alias_set_1 (t);
-
    /* Fall back to the alias-set of the pointed-to type.  */
    if (set == -1){
       if (! TYPE_P (t))
          t = TREE_TYPE (t);
       set = mtcs_alias_get_alias_set/*!get_alias_set*/(self,TREE_TYPE (t));
    }
-
    return set;
 }
 
@@ -688,10 +681,8 @@ tree mtcs_alias_reference_alias_ptr_type_1 (MtcsAlias *self,tree *t)
    /* If the innermost reference is a MEM_REF that has a
    conversion embedded treat it like a VIEW_CONVERT_EXPR above,
    using the memory access type for determining the alias-set.  */
-   if (TREE_CODE (inner) == MEM_REF
-   && (TYPE_MAIN_VARIANT (TREE_TYPE (inner))
-   != TYPE_MAIN_VARIANT
-   (TREE_TYPE (TREE_TYPE (TREE_OPERAND (inner, 1)))))){
+   if (TREE_CODE (inner) == MEM_REF && (TYPE_MAIN_VARIANT (TREE_TYPE (inner))
+         != TYPE_MAIN_VARIANT (TREE_TYPE (TREE_TYPE (TREE_OPERAND (inner, 1)))))){
       tree alias_ptrtype = TREE_TYPE (TREE_OPERAND (inner, 1));
       /* Unless we have the (aggregate) effective type of the access
       somewhere on the access path.  If we have for example
@@ -701,8 +692,7 @@ tree mtcs_alias_reference_alias_ptr_type_1 (MtcsAlias *self,tree *t)
       example.  See PR111715.  */
       tree inner = *t;
       while (handled_component_p (inner)
-      && (TYPE_MAIN_VARIANT (TREE_TYPE (inner))
-      != TYPE_MAIN_VARIANT (TREE_TYPE (alias_ptrtype))))
+      && (TYPE_MAIN_VARIANT (TREE_TYPE (inner)) != TYPE_MAIN_VARIANT (TREE_TYPE (alias_ptrtype))))
          inner = TREE_OPERAND (inner, 0);
       if (TREE_CODE (inner) == MEM_REF)
          return alias_ptrtype;
@@ -728,23 +718,26 @@ tree mtcs_alias_reference_alias_ptr_type (MtcsAlias *self,tree t)
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
    MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
    MtcsTree  *mtcsTree=mtcs_target_get_tree(mtcsTarget);
+   MtcsLang *mtcsLang=mtcs_target_get_lang(mtcsTarget);
 
-  /* If the frontend assigns this alias-set zero, preserve that.  */
-  if (lang_hooks.get_alias_set (t) == 0)
-    return ptr_type_node;
+   /* If the frontend assigns this alias-set zero, preserve that.  */
+   if (mtcsLang/*!lang_hooks.get_alias_set*/->hook.get_alias_set(mtcsLang,t) == 0){
+      printf("mtcs_alias_reference_alias_ptr_type 00 %s %p\n",get_tree_code_name(TREE_CODE(t)),t);
+      return ptr_type_node;
+   }
 
-  tree ptype = mtcs_alias_reference_alias_ptr_type_1/*!reference_alias_ptr_type_1*/(self,&t);
-  /* If there is a given pointer type for aliasing purposes, return it.  */
-  if (ptype != NULL_TREE)
-    return ptype;
+   tree ptype = mtcs_alias_reference_alias_ptr_type_1/*!reference_alias_ptr_type_1*/(self,&t);
+   /* If there is a given pointer type for aliasing purposes, return it.  */
+   if (ptype != NULL_TREE)
+      return ptype;
 
-  /* Otherwise build one from the outermost component reference we
-     may use.  */
-  if (TREE_CODE (t) == MEM_REF
-      || TREE_CODE (t) == TARGET_MEM_REF)
-    return TREE_TYPE (TREE_OPERAND (t, 1));
-  else
-    return mtcs_tree_build_pointer_type/*!build_pointer_type*/(mtcsTree,TYPE_MAIN_VARIANT (TREE_TYPE (t)));
+   /* Otherwise build one from the outermost component reference we
+   may use.  */
+   if (TREE_CODE (t) == MEM_REF
+   || TREE_CODE (t) == TARGET_MEM_REF)
+      return TREE_TYPE (TREE_OPERAND (t, 1));
+   else
+      return mtcs_tree_build_pointer_type/*!build_pointer_type*/(mtcsTree,TYPE_MAIN_VARIANT (TREE_TYPE (t)));
 }
 
 /* Return whether the pointer-types T1 and T2 used to determine
@@ -788,8 +781,6 @@ alias_set_entry * mtcs_alias_init_alias_set_entry (MtcsAlias *self,alias_set_typ
    ase->is_pointer = false;
    ase->has_pointer = false;
    gcc_checking_assert (!get_alias_set_entry(self,set));
-   //fprintf(stderr,"mtcsalias.c mtcs_alias_init_alias_set_entry set:%d %d %d\n",
-    //     set,self->alias_sets->length (),vec_safe_length(self->alias_sets));
    (*self->alias_sets)[set] = ase;
    return ase;
 }
@@ -842,9 +833,9 @@ alias_set_type mtcs_alias_get_alias_set (MtcsAlias *self,tree t)
       /* If we've already determined the alias set for a decl, just return
       it.  This is necessary for C++ anonymous unions, whose component
       variables don't look like union members (boo!).  */
-      if (VAR_P (t)  && DECL_RTL_SET_P (t) && MEM_P (mtcs_asm_decl_rtl/*!DECL_RTL*/(mtcsAsm,t)))
+      if (VAR_P (t)  && DECL_RTL_SET_P (t) && MEM_P (mtcs_asm_decl_rtl/*!DECL_RTL*/(mtcsAsm,t))){
          return mtcs_rtl_get_mem_alias/*!MEM_ALIAS_SET*/(mtcsRTL,mtcs_asm_decl_rtl/*!DECL_RTL*/(mtcsAsm,t));
-
+      }
       /* Now all we care about is the type.  */
       t = TREE_TYPE (t);
    }
@@ -876,14 +867,17 @@ alias_set_type mtcs_alias_get_alias_set (MtcsAlias *self,tree t)
          return 0;
       }
    }else{
+      //printf("mtcs_alias_get_alias_set 11 %p %d %d\n",t,TYPE_ALIAS_SET (t),TYPE_ALIAS_SET (TYPE_CANONICAL (t)));
       t = TYPE_CANONICAL (t);
       gcc_checking_assert (!TYPE_STRUCTURAL_EQUALITY_P (t));
    }
 
    /* If this is a type with a known alias set, return it.  */
    gcc_checking_assert (t == TYPE_MAIN_VARIANT (t));
-   if (TYPE_ALIAS_SET_KNOWN_P (t))
+   if (TYPE_ALIAS_SET_KNOWN_P (t)){
+     // printf("mtcs_alias_get_alias_set 22 %p %d\n",t,TYPE_ALIAS_SET (t));
       return TYPE_ALIAS_SET (t);
+   }
 
    /* We don't want to set TYPE_ALIAS_SET for incomplete types.  */
    if (!COMPLETE_TYPE_P (t)){
@@ -898,9 +892,10 @@ alias_set_type mtcs_alias_get_alias_set (MtcsAlias *self,tree t)
 
    /* See if the language has special handling for this type.  */
    set =  mtcsLang/*!lang_hooks.get_alias_set*/->hook.get_alias_set(mtcsLang,t);
+   //printf("mtcs_alias_get_alias_set 33 %p %d\n",t,set);
+
    if (set != -1)
       return set;
-
    /* There are no objects of FUNCTION_TYPE, so there's no point in
    using up an alias set for them.  (There are, of course, pointers
    and references to functions, but that's different.)  */
@@ -1035,10 +1030,12 @@ alias_set_type mtcs_alias_get_alias_set (MtcsAlias *self,tree t)
          infinite recursion when p == t.  In other cases it would just
          trigger unnecesary legwork of rebuilding the pointer again.  */
          gcc_checking_assert (p == TYPE_MAIN_VARIANT (p));
-         if (TYPE_ALIAS_SET_KNOWN_P (p))
+         if (TYPE_ALIAS_SET_KNOWN_P (p)){
             set = TYPE_ALIAS_SET (p);
-         else{
+            //printf("mtcs_alias_get_alias_set ww--- %p %d\n",p,set);
+         }else{
             set = mtcs_alias_new_alias_set/*!new_alias_set*/(self);
+            //printf("mtcs_alias_get_alias_set vv--- %p %d\n",p,set);
             TYPE_ALIAS_SET (p) = set;
          }
       }
@@ -1060,17 +1057,20 @@ alias_set_type mtcs_alias_get_alias_set (MtcsAlias *self,tree t)
 
       set = mtcs_alias_new_alias_set/*!new_alias_set*/(self);
    }
+   //printf("mtcs_alias_get_alias_set 44 %p %d\n",t,set);
 
    TYPE_ALIAS_SET (t) = set;
 
    /* If this is an aggregate type or a complex type, we must record any
    component aliasing information.  */
-   if (AGGREGATE_TYPE_P (t) || TREE_CODE (t) == COMPLEX_TYPE)
+   if (AGGREGATE_TYPE_P (t) || TREE_CODE (t) == COMPLEX_TYPE){
+      //printf("mtcs_alias_get_alias_set 44aa %p %d\n",t,set);
       mtcs_alias_record_component_aliases/*!record_component_aliases*/(self,t);
-
+   }
    /* We treat pointer types specially in alias_set_subset_of.  */
    if (POINTER_TYPE_P (t) && set){
       alias_set_entry *ase = get_alias_set_entry(self,set);
+      //printf("mtcs_alias_get_alias_set 55 %p %d ase:%p\n",t,set,ase);
       if (!ase)
          ase = mtcs_alias_init_alias_set_entry/*!init_alias_set_entry*/(self,set);
       ase->is_pointer = true;
@@ -1195,6 +1195,7 @@ static void record_component_aliases_1 (MtcsAlias *self,tree type, alias_set_typ
       Accesses to it conflicts with accesses to any other pointer
       type.  */
       bool void_pointers = mtcsOptionsItem->x_in_lto_p  && (!odr_type_p (type) || !odr_based_tbaa_p (type));
+      int cc=0;
       for (field = TYPE_FIELDS (type); field != 0; field = DECL_CHAIN (field))
          if (TREE_CODE (field) == FIELD_DECL && !DECL_NONADDRESSABLE_P (field)){
             tree t = TREE_TYPE (field);
@@ -1212,7 +1213,7 @@ static void record_component_aliases_1 (MtcsAlias *self,tree type, alias_set_typ
                   gcc_checking_assert (mtcs_alias_get_alias_set/*!get_alias_set*/(self,t)
                         == mtcs_alias_get_alias_set/*!get_alias_set*/(self,TREE_TYPE (field)));
             }
-
+            //printf("record_component_aliases_1 cc:%d record:%p field:%p field type:%p\n",cc++,type,field,t);
             alias_set_type set = mtcs_alias_get_alias_set/*!get_alias_set*/(self,t);
             mtcs_alias_record_alias_subset/*!record_alias_subset*/(self,superset, set);
             /* If the field has alias-set zero make sure to still record
@@ -1255,8 +1256,6 @@ void mtcs_alias_record_component_aliases (MtcsAlias *self,tree type)
    alias_set_type superset = mtcs_alias_get_alias_set/*!get_alias_set*/(self,type);
    record_component_aliases_1 (self,type, superset);
 }
-
-
 
 //原型 get_varargs_alias_set alias.h alias.cc
 alias_set_type mtcs_alias_get_varargs_alias_set (MtcsAlias *self)
@@ -2855,7 +2854,8 @@ static bool true_dependence_1 (MtcsAlias *self,const_rtx mem, machine_mode mem_m
    /* If we have MEMs referring to different address spaces (which can
    potentially overlap), we cannot easily tell from the addresses
    whether the references overlap.  */
-   if (mtcs_rtl_get_mem_addr_space/*!MEM_ADDR_SPACE*/(mtcsRTL,mem) != mtcs_rtl_get_mem_addr_space/*!MEM_ADDR_SPACE*/(mtcsRTL,x))
+   if (mtcs_rtl_get_mem_addr_space/*!MEM_ADDR_SPACE*/(mtcsRTL,mem)
+         != mtcs_rtl_get_mem_addr_space/*!MEM_ADDR_SPACE*/(mtcsRTL,x))
       return true;
 
    base = find_base_term(self,x_addr);
@@ -2873,8 +2873,58 @@ static bool true_dependence_1 (MtcsAlias *self,const_rtx mem, machine_mode mem_m
    if ((ret = memrefs_conflict_p(self,mtcs_mode_get_size/*!GET_MODE_SIZE*/(mtcsMode,mem_mode),
          mem_addr,SIZE_FOR_MODE (x), x_addr, 0)) != -1)
       return !!ret;
-   n_debug("mtcsalias.c true_dependence_1 flag_strict_aliasing:%d\n",mtcsOptionsItem->x_flag_strict_aliasing);
-   mtcs_print_rtl_single(stderr,x);
+  // n_debug("mtcsalias.c true_dependence_1 flag_strict_aliasing:%d\n",mtcsOptionsItem->x_flag_strict_aliasing);
+   /*
+   {
+      mtcs_print_rtl_single(stderr,x);
+      fprintf(stderr, "MEM_ALIAS_SET(x) = %d\n",(int) MEM_ALIAS_SET(x));
+      tree expr = (tree) MEM_EXPR(x);
+      if (expr){
+         aet_print_tree(expr);
+          tree type = TREE_TYPE(expr);
+          fprintf(stderr, "MEM_EXPR type = %p\n", (void *) type);
+          if (type && TYPE_P(type))
+            fprintf(stderr, "TYPE_ALIAS_SET = %d\n",(int) TYPE_ALIAS_SET(type));
+      }
+
+      fprintf(stderr, "mtcs alias_sets length = %u\n",self->alias_sets->length());
+   }
+   {
+      mtcs_print_rtl_single(stderr,mem);
+      fprintf(stderr, "MEM_ALIAS_SET(mem) wwww = %d\n",(int) MEM_ALIAS_SET(mem));
+      tree expr = (tree) MEM_EXPR(mem);
+      if (expr){
+         aet_print_tree(expr);
+          tree type = TREE_TYPE(expr);
+          fprintf(stderr, "MEM_EXPR type www = %p\n", (void *) type);
+          if (type && TYPE_P(type))
+            fprintf(stderr, "TYPE_ALIAS_SET  www= %d\n",(int) TYPE_ALIAS_SET(type));
+      }
+
+      fprintf(stderr, "mtcs alias_sets lengthvvv = %u\n",self->alias_sets->length());
+      if (expr && TREE_CODE (expr) == VAR_DECL)
+        {
+          tree type = TREE_TYPE (expr);
+          tree canonical = TYPE_CANONICAL (type);
+
+          //fprintf (stderr, "var = %s\n",IDENTIFIER_POINTER (DECL_NAME (expr)));
+
+          fprintf (stderr, "type = %s, alias = %d\n",
+                   get_tree_code_name (TREE_CODE (type)),
+                   (int) TYPE_ALIAS_SET (type));
+
+          fprintf (stderr, "type = %p\n", (void *) type);
+          fprintf (stderr, "canonical = %p\n", (void *) canonical);
+
+          if (canonical)
+            fprintf (stderr, "canonical alias = %d\n",
+                     (int) TYPE_ALIAS_SET (canonical));
+
+          fprintf (stderr, "MEM alias = %d\n",
+                   (int) MEM_ALIAS_SET (mem));
+        }
+   }
+   */
    if (mems_in_disjoint_alias_sets_p(self,x, mem))
       return false;
 
@@ -3394,6 +3444,1576 @@ void mtcs_alias_dump_alias_stats_in_alias_c (MtcsAlias *self,FILE *s)
       self->alias_stats.num_alias_zero, self->alias_stats.num_same_alias_set,
       self->alias_stats.num_same_objects, self->alias_stats.num_volatile,
       self->alias_stats.num_dag, self->alias_stats.num_universal);
+}
+
+///////////////////------------从 tree-ssa-alias.c移植--------------------
+//原型 nonoverlapping_refs_since_match_p tree-ssa-alias.cc
+static int nonoverlapping_refs_since_match_p (MtcsAlias *self,tree match1, tree ref1,
+               tree match2, tree ref2, bool partial_overlap);
+//原型 nonoverlapping_component_refs_p_1 tree-ssa-alias.cc
+static int nonoverlapping_component_refs_p_1 (const_tree field1, const_tree field2);
+//原型 nonoverlapping_component_refs_p tree-ssa-alias.cc
+static bool nonoverlapping_component_refs_p (MtcsAlias *self,const_tree x, const_tree y);
+
+/* MATCH1 and MATCH2 which are part of access path of REF1 and REF2
+   respectively are either pointing to same address or are completely
+   disjoint. If PARTIAL_OVERLAP is true, assume that outermost arrays may
+   just partly overlap.
+
+   Try to disambiguate using the access path starting from the match
+   and return false if there is no conflict.
+
+   Helper for aliasing_component_refs_p.  */
+//原型  aliasing_matching_component_refs_p tree-ssa-alias.cc
+static bool aliasing_matching_component_refs_p (MtcsAlias *self,tree match1, tree ref1,
+                poly_int64 offset1, poly_int64 max_size1,
+                tree match2, tree ref2,
+                poly_int64 offset2, poly_int64 max_size2,
+                bool partial_overlap)
+{
+   poly_int64 offadj, sztmp, msztmp;
+   bool reverse;
+
+   if (!partial_overlap){
+      get_ref_base_and_extent (match2, &offadj, &sztmp, &msztmp, &reverse);
+      offset2 -= offadj;
+      get_ref_base_and_extent (match1, &offadj, &sztmp, &msztmp, &reverse);
+      offset1 -= offadj;
+      if (!ranges_maybe_overlap_p (offset1, max_size1, offset2, max_size2)){
+         ++self->alias_stats.aliasing_component_refs_p_no_alias;
+         return false;
+      }
+   }
+
+   int cmp = nonoverlapping_refs_since_match_p(self,match1, ref1, match2, ref2,partial_overlap);
+   if (cmp == 1 || (cmp == -1 && nonoverlapping_component_refs_p(self,ref1, ref2))){
+      ++self->alias_stats.aliasing_component_refs_p_no_alias;
+      return false;
+   }
+   ++self->alias_stats.aliasing_component_refs_p_may_alias;
+   return true;
+}
+/* Return true if TYPE is a composite type (i.e. we may apply one of handled
+   components on it).  */
+//原型 type_has_components_p tree-ssa-alias.cc
+static bool type_has_components_p (tree type)
+{
+   return AGGREGATE_TYPE_P (type) || VECTOR_TYPE_P (type)
+            || TREE_CODE (type) == COMPLEX_TYPE;
+}
+
+/* S1 and S2 are TYPE_SIZE or DECL_SIZE.  Compare them:
+   Return -1 if S1 < S2
+   Return 1 if S1 > S2
+   Return 0 if equal or incomparable.  */
+//原型 compare_sizes tree-ssa-alias.cc
+static int compare_sizes (tree s1, tree s2)
+{
+   if (!s1 || !s2)
+      return 0;
+
+   poly_uint64 size1;
+   poly_uint64 size2;
+
+   if (!poly_int_tree_p (s1, &size1) || !poly_int_tree_p (s2, &size2))
+      return 0;
+   if (known_lt (size1, size2))
+      return -1;
+   if (known_lt (size2, size1))
+      return 1;
+   return 0;
+}
+
+
+/* Compare TYPE1 and TYPE2 by its size.
+   Return -1 if size of TYPE1 < size of TYPE2
+   Return 1 if size of TYPE1 > size of TYPE2
+   Return 0 if types are of equal sizes or we can not compare them.  */
+//原型 compare_type_sizes tree-ssa-alias.cc
+static int compare_type_sizes (tree type1, tree type2)
+{
+   /* Be conservative for arrays and vectors.  We want to support partial
+   overlap on int[3] and int[3] as tested in gcc.dg/torture/alias-2.c.  */
+   while (TREE_CODE (type1) == ARRAY_TYPE || VECTOR_TYPE_P (type1))
+      type1 = TREE_TYPE (type1);
+   while (TREE_CODE (type2) == ARRAY_TYPE || VECTOR_TYPE_P (type2))
+      type2 = TREE_TYPE (type2);
+   return compare_sizes (TYPE_SIZE (type1), TYPE_SIZE (type2));
+}
+
+/* Return 1 if TYPE1 and TYPE2 are to be considered equivalent for the
+   purpose of TBAA.  Return 0 if they are distinct and -1 if we cannot
+   decide.  */
+//原型 same_type_for_tbaa tree-ssa-alias.cc
+static inline int same_type_for_tbaa (MtcsAlias *self,tree type1, tree type2)
+{
+   type1 = TYPE_MAIN_VARIANT (type1);
+   type2 = TYPE_MAIN_VARIANT (type2);
+
+   /* Handle the most common case first.  */
+   if (type1 == type2)
+      return 1;
+
+   /* If we would have to do structural comparison bail out.  */
+   if (TYPE_STRUCTURAL_EQUALITY_P (type1) || TYPE_STRUCTURAL_EQUALITY_P (type2))
+      return -1;
+
+   /* Compare the canonical types.  */
+   if (TYPE_CANONICAL (type1) == TYPE_CANONICAL (type2))
+      return 1;
+
+   /* ??? Array types are not properly unified in all cases as we have
+   spurious changes in the index types for example.  Removing this
+   causes all sorts of problems with the Fortran frontend.  */
+   if (TREE_CODE (type1) == ARRAY_TYPE  && TREE_CODE (type2) == ARRAY_TYPE)
+      return -1;
+
+   /* ??? In Ada, an lvalue of an unconstrained type can be used to access an
+   object of one of its constrained subtypes, e.g. when a function with an
+   unconstrained parameter passed by reference is called on an object and
+   inlined.  But, even in the case of a fixed size, type and subtypes are
+   not equivalent enough as to share the same TYPE_CANONICAL, since this
+   would mean that conversions between them are useless, whereas they are
+   not (e.g. type and subtypes can have different modes).  So, in the end,
+   they are only guaranteed to have the same alias set.  */
+   alias_set_type set1 = mtcs_alias_get_alias_set/*!get_alias_set*/(self,type1);
+   alias_set_type set2 = mtcs_alias_get_alias_set/*!get_alias_set*/(self,type2);
+   if (set1 == set2)
+      return -1;
+
+   /* Pointers to void are considered compatible with all other pointers,
+   so for two pointers see what the alias set resolution thinks.  */
+   if (POINTER_TYPE_P (type1)
+   && POINTER_TYPE_P (type2)
+   && mtcs_alias_alias_sets_conflict_p/*!alias_sets_conflict_p*/(self,set1, set2))
+      return -1;
+
+   /* The types are known to be not equal.  */
+   return 0;
+}
+
+
+/* Consider access path1 base1....ref1 and access path2 base2...ref2.
+   Return true if they can be composed to single access path
+   base1...ref1...base2...ref2.
+
+   REF_TYPE1 if type of REF1.  END_STRUCT_PAST_END1 is true if there is
+   a trailing array access after REF1 in the non-TBAA part of the access.
+   REF1_ALIAS_SET is the alias set of REF1.
+
+   BASE_TYPE2 is type of base2.  END_STRUCT_REF2 is non-NULL if there is
+   a trailing array access in the TBAA part of access path2.
+   BASE2_ALIAS_SET is the alias set of base2.  */
+//原型 access_path_may_continue_p tree-ssa-alias.cc
+static bool access_path_may_continue_p (MtcsAlias *self,tree ref_type1, bool end_struct_past_end1,
+             alias_set_type ref1_alias_set,
+             tree base_type2, tree end_struct_ref2,
+             alias_set_type base2_alias_set)
+{
+   /* Access path can not continue past types with no components.  */
+   if (!type_has_components_p (ref_type1))
+      return false;
+
+   /* If first access path ends by too small type to hold base of
+   the second access path, typically paths can not continue.
+
+   Punt if end_struct_past_end1 is true.  We want to support arbitrary
+   type puning past first COMPONENT_REF to union because redundant store
+   elimination depends on this, see PR92152.  For this reason we can not
+   check size of the reference because types may partially overlap.  */
+   if (!end_struct_past_end1){
+      if (compare_type_sizes (ref_type1, base_type2) < 0)
+         return false;
+      /* If the path2 contains trailing array access we can strenghten the check
+      to verify that also the size of element of the trailing array fits.
+      In fact we could check for offset + type_size, but we do not track
+      offsets and this is quite side case.  */
+      if (end_struct_ref2 && compare_type_sizes (ref_type1, TREE_TYPE (end_struct_ref2)) < 0)
+         return false;
+   }
+   return (base2_alias_set == ref1_alias_set
+            || mtcs_alias_alias_set_subset_of/*!alias_set_subset_of*/(self,base2_alias_set, ref1_alias_set));
+}
+
+/* FIELD1 and FIELD2 are two fields of component refs.  We assume
+   that bases of both component refs are either equivalent or nonoverlapping.
+   We do not assume that the containers of FIELD1 and FIELD2 are of the
+   same type or size.
+
+   Return 0 in case the base address of component_refs are same then
+   FIELD1 and FIELD2 have same address. Note that FIELD1 and FIELD2
+   may not be of same type or size.
+
+   Return 1 if FIELD1 and FIELD2 are non-overlapping.
+
+   Return -1 otherwise.
+
+   Main difference between 0 and -1 is to let
+   nonoverlapping_component_refs_since_match_p discover the semantically
+   equivalent part of the access path.
+
+   Note that this function is used even with -fno-strict-aliasing
+   and makes use of no TBAA assumptions.  */
+//原型 nonoverlapping_component_refs_p_1 tree-ssa-alias.cc
+static int nonoverlapping_component_refs_p_1 (const_tree field1, const_tree field2)
+{
+   /* If both fields are of the same type, we could save hard work of
+   comparing offsets.  */
+   tree type1 = DECL_CONTEXT (field1);
+   tree type2 = DECL_CONTEXT (field2);
+
+   if (TREE_CODE (type1) == RECORD_TYPE  && DECL_BIT_FIELD_REPRESENTATIVE (field1))
+      field1 = DECL_BIT_FIELD_REPRESENTATIVE (field1);
+   if (TREE_CODE (type2) == RECORD_TYPE  && DECL_BIT_FIELD_REPRESENTATIVE (field2))
+      field2 = DECL_BIT_FIELD_REPRESENTATIVE (field2);
+
+   /* ??? Bitfields can overlap at RTL level so punt on them.
+   FIXME: RTL expansion should be fixed by adjusting the access path
+   when producing MEM_ATTRs for MEMs which are wider than
+   the bitfields similarly as done in set_mem_attrs_minus_bitpos.  */
+   if (DECL_BIT_FIELD (field1) && DECL_BIT_FIELD (field2))
+      return -1;
+
+   /* Assume that different FIELD_DECLs never overlap within a RECORD_TYPE.  */
+   if (type1 == type2 && TREE_CODE (type1) == RECORD_TYPE)
+      return field1 != field2;
+
+   /* In common case the offsets and bit offsets will be the same.
+   However if frontends do not agree on the alignment, they may be
+   different even if they actually represent same address.
+   Try the common case first and if that fails calcualte the
+   actual bit offset.  */
+   if (tree_int_cst_equal (DECL_FIELD_OFFSET (field1), DECL_FIELD_OFFSET (field2))
+   && tree_int_cst_equal (DECL_FIELD_BIT_OFFSET (field1),DECL_FIELD_BIT_OFFSET (field2)))
+      return 0;
+
+   /* Note that it may be possible to use component_ref_field_offset
+   which would provide offsets as trees. However constructing and folding
+   trees is expensive and does not seem to be worth the compile time
+   cost.  */
+
+   poly_uint64 offset1, offset2;
+   poly_uint64 bit_offset1, bit_offset2;
+
+   if (poly_int_tree_p (DECL_FIELD_OFFSET (field1), &offset1)
+   && poly_int_tree_p (DECL_FIELD_OFFSET (field2), &offset2)
+   && poly_int_tree_p (DECL_FIELD_BIT_OFFSET (field1), &bit_offset1)
+   && poly_int_tree_p (DECL_FIELD_BIT_OFFSET (field2), &bit_offset2)){
+      offset1 = (offset1 << LOG2_BITS_PER_UNIT) + bit_offset1;
+      offset2 = (offset2 << LOG2_BITS_PER_UNIT) + bit_offset2;
+
+      if (known_eq (offset1, offset2))
+         return 0;
+
+      poly_uint64 size1, size2;
+
+      if (poly_int_tree_p (DECL_SIZE (field1), &size1)
+      && poly_int_tree_p (DECL_SIZE (field2), &size2)
+      && !ranges_maybe_overlap_p (offset1, size1, offset2, size2))
+         return 1;
+   }
+   /* Resort to slower overlap checking by looking for matching types in
+   the middle of access path.  */
+   return -1;
+}
+
+
+/* Return TYPE_UID which can be used to match record types we consider
+   same for TBAA purposes.  */
+//原型 ncr_type_uid tree-ssa-alias.cc
+static inline int ncr_type_uid (const_tree field)
+{
+   /* ??? We cannot simply use the type of operand #0 of the refs here
+   as the Fortran compiler smuggles type punning into COMPONENT_REFs
+   for common blocks instead of using unions like everyone else.  */
+   tree type = DECL_FIELD_CONTEXT (field);
+   /* With LTO types considered same_type_for_tbaa_p
+   from different translation unit may not have same
+   main variant.  They however have same TYPE_CANONICAL.  */
+   if (TYPE_CANONICAL (type))
+      return TYPE_UID (TYPE_CANONICAL (type));
+   return TYPE_UID (type);
+}
+
+/* qsort compare function to sort FIELD_DECLs after their
+   DECL_FIELD_CONTEXT TYPE_UID.  */
+//原型 ncr_compar tree-ssa-alias.cc
+static inline int ncr_compar (const void *field1_, const void *field2_)
+{
+   const_tree field1 = *(const_tree *) const_cast <void *>(field1_);
+   const_tree field2 = *(const_tree *) const_cast <void *>(field2_);
+   unsigned int uid1 = ncr_type_uid (field1);
+   unsigned int uid2 = ncr_type_uid (field2);
+
+   if (uid1 < uid2)
+      return -1;
+   else if (uid1 > uid2)
+      return 1;
+   return 0;
+}
+
+/* Return true if we can determine that the fields referenced cannot
+   overlap for any pair of objects.  This relies on TBAA.  */
+//原型 nonoverlapping_component_refs_p tree-ssa-alias.cc
+static bool nonoverlapping_component_refs_p (MtcsAlias *self,const_tree x, const_tree y)
+{
+   /* Early return if we have nothing to do.
+
+   Do not consider this as may-alias for stats - it is more useful
+   to have information how many disambiguations happened provided that
+   the query was meaningful.  */
+   if (!flag_strict_aliasing
+   || !x || !y
+   || !handled_component_p (x)
+   || !handled_component_p (y))
+      return false;
+
+   auto_vec<const_tree, 16> fieldsx;
+   while (handled_component_p (x)){
+      if (TREE_CODE (x) == COMPONENT_REF){
+         tree field = TREE_OPERAND (x, 1);
+         tree type = DECL_FIELD_CONTEXT (field);
+         if (TREE_CODE (type) == RECORD_TYPE)
+            fieldsx.safe_push (field);
+      }else if (mtcs_alias_ends_tbaa_access_path_p/*!ends_tbaa_access_path_p*/(self,x))
+         fieldsx.truncate (0);
+      x = TREE_OPERAND (x, 0);
+   }
+   if (fieldsx.length () == 0)
+      return false;
+   auto_vec<const_tree, 16> fieldsy;
+   while (handled_component_p (y)){
+      if (TREE_CODE (y) == COMPONENT_REF){
+         tree field = TREE_OPERAND (y, 1);
+         tree type = DECL_FIELD_CONTEXT (field);
+         if (TREE_CODE (type) == RECORD_TYPE)
+            fieldsy.safe_push (TREE_OPERAND (y, 1));
+      }else if (mtcs_alias_ends_tbaa_access_path_p/*!ends_tbaa_access_path_p*/(self,y))
+         fieldsy.truncate (0);
+      y = TREE_OPERAND (y, 0);
+   }
+   if (fieldsy.length () == 0){
+      ++self->alias_stats.nonoverlapping_component_refs_p_may_alias;
+      return false;
+   }
+
+   /* Most common case first.  */
+   if (fieldsx.length () == 1 && fieldsy.length () == 1){
+      if (same_type_for_tbaa(self,DECL_FIELD_CONTEXT (fieldsx[0]), DECL_FIELD_CONTEXT (fieldsy[0])) == 1
+      && nonoverlapping_component_refs_p_1 (fieldsx[0], fieldsy[0]) == 1){
+         ++self->alias_stats.nonoverlapping_component_refs_p_no_alias;
+         return true;
+      }else{
+         ++self->alias_stats.nonoverlapping_component_refs_p_may_alias;
+         return false;
+      }
+   }
+
+   if (fieldsx.length () == 2){
+      if (ncr_compar (&fieldsx[0], &fieldsx[1]) == 1)
+         std::swap (fieldsx[0], fieldsx[1]);
+   }else
+      fieldsx.qsort (ncr_compar);
+
+   if (fieldsy.length () == 2){
+      if (ncr_compar (&fieldsy[0], &fieldsy[1]) == 1)
+         std::swap (fieldsy[0], fieldsy[1]);
+   }else
+      fieldsy.qsort (ncr_compar);
+
+   unsigned i = 0, j = 0;
+   do{
+      const_tree fieldx = fieldsx[i];
+      const_tree fieldy = fieldsy[j];
+
+      /* We're left with accessing different fields of a structure,
+      no possible overlap.  */
+      if (same_type_for_tbaa(self,DECL_FIELD_CONTEXT (fieldx), DECL_FIELD_CONTEXT (fieldy)) == 1
+      && nonoverlapping_component_refs_p_1 (fieldx, fieldy) == 1){
+         ++self->alias_stats.nonoverlapping_component_refs_p_no_alias;
+         return true;
+      }
+
+      if (ncr_type_uid (fieldx) < ncr_type_uid (fieldy)){
+         i++;
+         if (i == fieldsx.length ())
+            break;
+      }else{
+         j++;
+         if (j == fieldsy.length ())
+            break;
+      }
+   }while (1);
+
+   ++self->alias_stats.nonoverlapping_component_refs_p_may_alias;
+   return false;
+}
+
+/* Return true if dereferencing PTR may alias DECL.
+   The caller is responsible for applying TBAA to see if PTR
+   may access DECL at all.  */
+//原型 ptr_deref_may_alias_decl_p tree-ssa-alias.cc
+static bool ptr_deref_may_alias_decl_p (MtcsAlias *self,tree ptr, tree decl)
+{
+   struct ptr_info_def *pi;
+
+   /* Conversions are irrelevant for points-to information and
+   data-dependence analysis can feed us those.  */
+   STRIP_NOPS (ptr);
+
+   /* Anything we do not explicilty handle aliases.  */
+   if ((TREE_CODE (ptr) != SSA_NAME
+   && TREE_CODE (ptr) != ADDR_EXPR
+   && TREE_CODE (ptr) != POINTER_PLUS_EXPR)
+   || !POINTER_TYPE_P (TREE_TYPE (ptr))
+   || (!VAR_P (decl)
+   && TREE_CODE (decl) != PARM_DECL
+   && TREE_CODE (decl) != RESULT_DECL))
+   return true;
+
+   /* Disregard pointer offsetting.  */
+   if (TREE_CODE (ptr) == POINTER_PLUS_EXPR){
+      do{
+         ptr = TREE_OPERAND (ptr, 0);
+      }while (TREE_CODE (ptr) == POINTER_PLUS_EXPR);
+      return ptr_deref_may_alias_decl_p(self,ptr, decl);
+   }
+
+   /* ADDR_EXPR pointers either just offset another pointer or directly
+   specify the pointed-to set.  */
+   if (TREE_CODE (ptr) == ADDR_EXPR){
+      tree base = get_base_address (TREE_OPERAND (ptr, 0));
+      if (base && (TREE_CODE (base) == MEM_REF || TREE_CODE (base) == TARGET_MEM_REF))
+         ptr = TREE_OPERAND (base, 0);
+      else if (base  && DECL_P (base))
+         return mtcs_alias_compare_base_decls/*!compare_base_decls*/(self,base, decl) != 0;
+      else if (base  && CONSTANT_CLASS_P (base))
+         return false;
+      else
+         return true;
+   }
+
+   /* Non-aliased variables cannot be pointed to.  */
+   if (!may_be_aliased (decl))
+      return false;
+
+   /* From here we require a SSA name pointer.  Anything else aliases.  */
+   if (TREE_CODE (ptr) != SSA_NAME || !POINTER_TYPE_P (TREE_TYPE (ptr)))
+      return true;
+
+   /* If we do not have useful points-to information for this pointer
+   we cannot disambiguate anything else.  */
+   pi = SSA_NAME_PTR_INFO (ptr);
+   if (!pi)
+      return true;
+
+   return pt_solution_includes (&pi->pt, decl);
+}
+
+/* Return true if REF is reference to zero sized trailing array. I.e.
+   struct foo {int bar; int array[0];} *fooptr;
+   fooptr->array.  */
+static bool component_ref_to_zero_sized_trailing_array_p (tree ref)
+{
+   return (TREE_CODE (ref) == COMPONENT_REF
+            && TREE_CODE (TREE_TYPE (TREE_OPERAND (ref, 1))) == ARRAY_TYPE
+            && (!TYPE_SIZE (TREE_TYPE (TREE_OPERAND (ref, 1)))
+            || integer_zerop (TYPE_SIZE (TREE_TYPE (TREE_OPERAND (ref, 1)))))
+            && array_ref_flexible_size_p (ref));
+}
+
+
+/* Return low bound of array. Do not produce new trees
+   and thus do not care about particular type of integer constant
+   and placeholder exprs.  */
+//原型 cheap_array_ref_low_bound tree-ssa-alias.cc
+static tree cheap_array_ref_low_bound (tree ref)
+{
+   tree domain_type = TYPE_DOMAIN (TREE_TYPE (TREE_OPERAND (ref, 0)));
+   /* Avoid expensive array_ref_low_bound.
+   low bound is either stored in operand2, or it is TYPE_MIN_VALUE of domain
+   type or it is zero.  */
+   if (TREE_OPERAND (ref, 2))
+      return TREE_OPERAND (ref, 2);
+   else if (domain_type && TYPE_MIN_VALUE (domain_type))
+      return TYPE_MIN_VALUE (domain_type);
+   else
+      return integer_zero_node;
+}
+
+/* REF1 and REF2 are ARRAY_REFs with either same base address or which are
+   completely disjoint.
+
+   Return 1 if the refs are non-overlapping.
+   Return 0 if they are possibly overlapping but if so the overlap again
+   starts on the same address.
+   Return -1 otherwise.  */
+//原型 nonoverlapping_array_refs_p tree-ssa-alias.cc
+static int nonoverlapping_array_refs_p (tree ref1, tree ref2)
+{
+   tree index1 = TREE_OPERAND (ref1, 1);
+   tree index2 = TREE_OPERAND (ref2, 1);
+   tree low_bound1 = cheap_array_ref_low_bound (ref1);
+   tree low_bound2 = cheap_array_ref_low_bound (ref2);
+
+   /* Handle zero offsets first: we do not need to match type size in this
+   case.  */
+   if (operand_equal_p (index1, low_bound1, 0) && operand_equal_p (index2, low_bound2, 0))
+      return 0;
+
+   /* If type sizes are different, give up.
+
+   Avoid expensive array_ref_element_size.
+   If operand 3 is present it denotes size in the alignmnet units.
+   Otherwise size is TYPE_SIZE of the element type.
+   Handle only common cases where types are of the same "kind".  */
+   if ((TREE_OPERAND (ref1, 3) == NULL) != (TREE_OPERAND (ref2, 3) == NULL))
+   return -1;
+
+   tree elmt_type1 = TREE_TYPE (TREE_TYPE (TREE_OPERAND (ref1, 0)));
+   tree elmt_type2 = TREE_TYPE (TREE_TYPE (TREE_OPERAND (ref2, 0)));
+
+   if (TREE_OPERAND (ref1, 3)){
+      if (TYPE_ALIGN (elmt_type1) != TYPE_ALIGN (elmt_type2)
+      || !operand_equal_p (TREE_OPERAND (ref1, 3),TREE_OPERAND (ref2, 3), 0))
+         return -1;
+   }else{
+      if (!operand_equal_p (TYPE_SIZE_UNIT (elmt_type1),TYPE_SIZE_UNIT (elmt_type2), 0))
+         return -1;
+   }
+
+   /* Since we know that type sizes are the same, there is no need to return
+   -1 after this point. Partial overlap can not be introduced.  */
+
+   /* We may need to fold trees in this case.
+   TODO: Handle integer constant case at least.  */
+   if (!operand_equal_p (low_bound1, low_bound2, 0))
+      return 0;
+
+   if (TREE_CODE (index1) == INTEGER_CST && TREE_CODE (index2) == INTEGER_CST){
+      if (tree_int_cst_equal (index1, index2))
+         return 0;
+      return 1;
+   }
+   /* TODO: We can use VRP to further disambiguate here. */
+   return 0;
+}
+
+/* Worker for aliasing_component_refs_p. Most parameters match parameters of
+   aliasing_component_refs_p.
+
+   Walk access path REF2 and try to find type matching TYPE1
+   (which is a start of possibly aliasing access path REF1).
+   If match is found, try to disambiguate.
+
+   Return 0 for sucessful disambiguation.
+   Return 1 if match was found but disambiguation failed
+   Return -1 if there is no match.
+   In this case MAYBE_MATCH is set to 0 if there is no type matching TYPE1
+   in access patch REF2 and -1 if we are not sure.  */
+//原型 aliasing_component_refs_walk tree-ssa-alias.cc
+static int aliasing_component_refs_walk (MtcsAlias *self,tree ref1, tree type1, tree base1,
+               poly_int64 offset1, poly_int64 max_size1,
+               tree end_struct_ref1,
+               tree ref2, tree base2,
+               poly_int64 offset2, poly_int64 max_size2,
+               bool *maybe_match)
+{
+   tree ref = ref2;
+   int same_p = 0;
+
+   while (true){
+      /* We walk from inner type to the outer types. If type we see is
+      already too large to be part of type1, terminate the search.  */
+      int cmp = compare_type_sizes (type1, TREE_TYPE (ref));
+
+      if (cmp < 0  && (!end_struct_ref1 || compare_type_sizes (TREE_TYPE (end_struct_ref1), TREE_TYPE (ref)) < 0))
+         break;
+      /* If types may be of same size, see if we can decide about their
+      equality.  */
+      if (cmp == 0){
+         same_p = same_type_for_tbaa(self,TREE_TYPE (ref), type1);
+         if (same_p == 1)
+            break;
+         /* In case we can't decide whether types are same try to
+         continue looking for the exact match.
+         Remember however that we possibly saw a match
+         to bypass the access path continuations tests we do later.  */
+         if (same_p == -1)
+            *maybe_match = true;
+      }
+      if (!handled_component_p (ref))
+         break;
+      ref = TREE_OPERAND (ref, 0);
+   }
+   if (same_p == 1){
+      bool partial_overlap = false;
+
+      /* We assume that arrays can overlap by multiple of their elements
+      size as tested in gcc.dg/torture/alias-2.c.
+      This partial overlap happen only when both arrays are bases of
+      the access and not contained within another component ref.
+      To be safe we also assume partial overlap for VLAs. */
+      if (TREE_CODE (TREE_TYPE (base1)) == ARRAY_TYPE
+      && (!TYPE_SIZE (TREE_TYPE (base1))
+      || TREE_CODE (TYPE_SIZE (TREE_TYPE (base1))) != INTEGER_CST
+      || ref == base2)){
+         /* Setting maybe_match to true triggers
+         nonoverlapping_component_refs_p test later that still may do
+         useful disambiguation.  */
+         *maybe_match = true;
+         partial_overlap = true;
+      }
+      return aliasing_matching_component_refs_p(self,base1, ref1,
+                                 offset1, max_size1,
+                                 ref, ref2,
+                                 offset2, max_size2,
+                                 partial_overlap);
+   }
+   return -1;
+}
+
+
+/* Determine if the two component references REF1 and REF2 which are
+   based on access types TYPE1 and TYPE2 and of which at least one is based
+   on an indirect reference may alias.
+   REF1_ALIAS_SET, BASE1_ALIAS_SET, REF2_ALIAS_SET and BASE2_ALIAS_SET
+   are the respective alias sets.  */
+//原型 aliasing_component_refs_p tree-ssa-alias.cc
+static bool aliasing_component_refs_p (MtcsAlias *self,tree ref1,
+            alias_set_type ref1_alias_set,
+            alias_set_type base1_alias_set,
+            poly_int64 offset1, poly_int64 max_size1,
+            tree ref2,
+            alias_set_type ref2_alias_set,
+            alias_set_type base2_alias_set,
+            poly_int64 offset2, poly_int64 max_size2)
+{
+   /* If one reference is a component references through pointers try to find a
+   common base and apply offset based disambiguation.  This handles
+   for example
+   struct A { int i; int j; } *q;
+   struct B { struct A a; int k; } *p;
+   disambiguating q->i and p->a.j.  */
+   tree base1, base2;
+   tree type1, type2;
+   bool maybe_match = false;
+   tree end_struct_ref1 = NULL, end_struct_ref2 = NULL;
+   bool end_struct_past_end1 = false;
+   bool end_struct_past_end2 = false;
+
+   /* Choose bases and base types to search for.
+   The access path is as follows:
+   base....end_of_tbaa_ref...actual_ref
+   At one place in the access path may be a reference to zero sized or
+   trailing array.
+
+   We generally discard the segment after end_of_tbaa_ref however
+   we need to be careful in case it contains zero sized or trailing array.
+   These may happen after reference to union and in this case we need to
+   not disambiguate type puning scenarios.
+
+   We set:
+   base1 to point to base
+
+   ref1 to point to end_of_tbaa_ref
+
+   end_struct_ref1 to point the trailing reference (if it exists
+   in range base....end_of_tbaa_ref
+
+   end_struct_past_end1 is true if this trailing reference occurs in
+   end_of_tbaa_ref...actual_ref.  */
+   base1 = ref1;
+   while (handled_component_p (base1)){
+      /* Generally access paths are monotous in the size of object. The
+      exception are trailing arrays of structures. I.e.
+      struct a {int array[0];};
+      or
+      struct a {int array1[0]; int array[];};
+      Such struct has size 0 but accesses to a.array may have non-zero size.
+      In this case the size of TREE_TYPE (base1) is smaller than
+      size of TREE_TYPE (TREE_OPERAND (base1, 0)).
+
+      Because we compare sizes of arrays just by sizes of their elements,
+      we only need to care about zero sized array fields here.  */
+      if (component_ref_to_zero_sized_trailing_array_p (base1)){
+         gcc_checking_assert (!end_struct_ref1);
+         end_struct_ref1 = base1;
+      }
+      if (mtcs_alias_ends_tbaa_access_path_p/*!ends_tbaa_access_path_p*/(self,base1)){
+         ref1 = TREE_OPERAND (base1, 0);
+         if (end_struct_ref1){
+            end_struct_past_end1 = true;
+            end_struct_ref1 = NULL;
+         }
+      }
+      base1 = TREE_OPERAND (base1, 0);
+   }
+   type1 = TREE_TYPE (base1);
+   base2 = ref2;
+   while (handled_component_p (base2)){
+      if (component_ref_to_zero_sized_trailing_array_p (base2)){
+         gcc_checking_assert (!end_struct_ref2);
+         end_struct_ref2 = base2;
+      }
+      if (mtcs_alias_ends_tbaa_access_path_p/*!ends_tbaa_access_path_p*/(self,base2)){
+         ref2 = TREE_OPERAND (base2, 0);
+         if (end_struct_ref2){
+            end_struct_past_end2 = true;
+            end_struct_ref2 = NULL;
+         }
+      }
+      base2 = TREE_OPERAND (base2, 0);
+   }
+   type2 = TREE_TYPE (base2);
+
+   /* Now search for the type1 in the access path of ref2.  This
+   would be a common base for doing offset based disambiguation on.
+   This however only makes sense if type2 is big enough to hold type1.  */
+   int cmp_outer = compare_type_sizes (type2, type1);
+
+   /* If type2 is big enough to contain type1 walk its access path.
+   We also need to care of arrays at the end of structs that may extend
+   beyond the end of structure.  If this occurs in the TBAA part of the
+   access path, we need to consider the increased type as well.  */
+   if (cmp_outer >= 0  || (end_struct_ref2
+   && compare_type_sizes (TREE_TYPE (end_struct_ref2), type1) >= 0)){
+      int res = aliasing_component_refs_walk(self,ref1, type1, base1,
+                                                offset1, max_size1,
+                                                end_struct_ref1,
+                                                ref2, base2, offset2, max_size2,
+                                                &maybe_match);
+      if (res != -1)
+         return res;
+   }
+
+   /* If we didn't find a common base, try the other way around.  */
+   if (cmp_outer <= 0 || (end_struct_ref1 && compare_type_sizes (TREE_TYPE (end_struct_ref1), type2) <= 0)){
+      int res = aliasing_component_refs_walk(self,ref2, type2, base2,
+                                                offset2, max_size2,
+                                                end_struct_ref2,
+                                                ref1, base1, offset1, max_size1,
+                                                &maybe_match);
+      if (res != -1)
+         return res;
+   }
+
+   /* In the following code we make an assumption that the types in access
+   paths do not overlap and thus accesses alias only if one path can be
+   continuation of another.  If we was not able to decide about equivalence,
+   we need to give up.  */
+   if (maybe_match){
+      if (!nonoverlapping_component_refs_p(self,ref1, ref2)){
+         ++self->alias_stats.aliasing_component_refs_p_may_alias;
+         return true;
+      }
+      ++self->alias_stats.aliasing_component_refs_p_no_alias;
+      return false;
+   }
+
+   if (access_path_may_continue_p(self,TREE_TYPE (ref1), end_struct_past_end1,
+                                    ref1_alias_set,
+                                    type2, end_struct_ref2,
+                                    base2_alias_set)
+      || access_path_may_continue_p(self,TREE_TYPE (ref2), end_struct_past_end2,
+                                    ref2_alias_set,
+                                    type1, end_struct_ref1,
+                                    base1_alias_set)){
+      ++self->alias_stats.aliasing_component_refs_p_may_alias;
+      return true;
+   }
+   ++self->alias_stats.aliasing_component_refs_p_no_alias;
+   return false;
+}
+
+
+/* Try to disambiguate REF1 and REF2 under the assumption that MATCH1 and
+   MATCH2 either point to the same address or are disjoint.
+   MATCH1 and MATCH2 are assumed to be ref in the access path of REF1 and REF2
+   respectively or NULL in the case we established equivalence of bases.
+   If PARTIAL_OVERLAP is true assume that the toplevel arrays may actually
+   overlap by exact multiply of their element size.
+
+   This test works by matching the initial segment of the access path
+   and does not rely on TBAA thus is safe for !flag_strict_aliasing if
+   match was determined without use of TBAA oracle.
+
+   Return 1 if we can determine that component references REF1 and REF2,
+   that are within a common DECL, cannot overlap.
+
+   Return 0 if paths are same and thus there is nothing to disambiguate more
+   (i.e. there is must alias assuming there is must alias between MATCH1 and
+   MATCH2)
+
+   Return -1 if we can not determine 0 or 1 - this happens when we met
+   non-matching types was met in the path.
+   In this case it may make sense to continue by other disambiguation
+   oracles.  */
+//原型 nonoverlapping_refs_since_match_p tree-ssa-alias.cc
+static int nonoverlapping_refs_since_match_p (MtcsAlias *self,tree match1, tree ref1,
+               tree match2, tree ref2, bool partial_overlap)
+{
+   int ntbaa1 = 0, ntbaa2 = 0;
+   /* Early return if there are no references to match, we do not need
+   to walk the access paths.
+
+   Do not consider this as may-alias for stats - it is more useful
+   to have information how many disambiguations happened provided that
+   the query was meaningful.  */
+
+   if (match1 == ref1 || !handled_component_p (ref1)
+   || match2 == ref2 || !handled_component_p (ref2))
+      return -1;
+
+   auto_vec<tree, 16> component_refs1;
+   auto_vec<tree, 16> component_refs2;
+
+   /* Create the stack of handled components for REF1.  */
+   while (handled_component_p (ref1) && ref1 != match1){
+      /* We use TBAA only to re-synchronize after mismatched refs.  So we
+      do not need to truncate access path after TBAA part ends.  */
+      if (mtcs_alias_ends_tbaa_access_path_p/*!ends_tbaa_access_path_p*/(self,ref1))
+         ntbaa1 = 0;
+      else
+         ntbaa1++;
+      component_refs1.safe_push (ref1);
+      ref1 = TREE_OPERAND (ref1, 0);
+   }
+
+   /* Create the stack of handled components for REF2.  */
+   while (handled_component_p (ref2) && ref2 != match2){
+      if (mtcs_alias_ends_tbaa_access_path_p/*!ends_tbaa_access_path_p*/(self,ref2))
+         ntbaa2 = 0;
+      else
+         ntbaa2++;
+      component_refs2.safe_push (ref2);
+      ref2 = TREE_OPERAND (ref2, 0);
+   }
+
+   if (!flag_strict_aliasing){
+      ntbaa1 = 0;
+      ntbaa2 = 0;
+   }
+
+   bool mem_ref1 = TREE_CODE (ref1) == MEM_REF && ref1 != match1;
+   bool mem_ref2 = TREE_CODE (ref2) == MEM_REF && ref2 != match2;
+
+   /* If only one of access path starts with MEM_REF check that offset is 0
+   so the addresses stays the same after stripping it.
+   TODO: In this case we may walk the other access path until we get same
+   offset.
+
+   If both starts with MEM_REF, offset has to be same.  */
+   if ((mem_ref1 && !mem_ref2 && !integer_zerop (TREE_OPERAND (ref1, 1)))
+   || (mem_ref2 && !mem_ref1 && !integer_zerop (TREE_OPERAND (ref2, 1)))
+   || (mem_ref1 && mem_ref2
+   && !tree_int_cst_equal (TREE_OPERAND (ref1, 1),TREE_OPERAND (ref2, 1)))){
+      ++self->alias_stats.nonoverlapping_refs_since_match_p_may_alias;
+      return -1;
+   }
+
+   /* TARGET_MEM_REF are never wrapped in handled components, so we do not need
+   to handle them here at all.  */
+   gcc_checking_assert (TREE_CODE (ref1) != TARGET_MEM_REF && TREE_CODE (ref2) != TARGET_MEM_REF);
+
+   /* Pop the stacks in parallel and examine the COMPONENT_REFs of the same
+   rank.  This is sufficient because we start from the same DECL and you
+   cannot reference several fields at a time with COMPONENT_REFs (unlike
+   with ARRAY_RANGE_REFs for arrays) so you always need the same number
+   of them to access a sub-component, unless you're in a union, in which
+   case the return value will precisely be false.  */
+   while (true){
+      /* Track if we seen unmatched ref with non-zero offset.  In this case
+      we must look for partial overlaps.  */
+      bool seen_unmatched_ref_p = false;
+
+      /* First match ARRAY_REFs an try to disambiguate.  */
+      if (!component_refs1.is_empty ()  && !component_refs2.is_empty ()){
+         unsigned int narray_refs1=0, narray_refs2=0;
+
+         /* We generally assume that both access paths starts by same sequence
+         of refs.  However if number of array refs is not in sync, try
+         to recover and pop elts until number match.  This helps the case
+         where one access path starts by array and other by element.  */
+         for (narray_refs1 = 0; narray_refs1 < component_refs1.length ();narray_refs1++)
+            if (TREE_CODE (component_refs1 [component_refs1.length() - 1 - narray_refs1]) != ARRAY_REF)
+               break;
+
+         for (narray_refs2 = 0; narray_refs2 < component_refs2.length (); narray_refs2++)
+            if (TREE_CODE (component_refs2 [component_refs2.length()- 1 - narray_refs2]) != ARRAY_REF)
+               break;
+         for (; narray_refs1 > narray_refs2; narray_refs1--){
+            ref1 = component_refs1.pop ();
+            ntbaa1--;
+
+            /* If index is non-zero we need to check whether the reference
+            does not break the main invariant that bases are either
+            disjoint or equal.  Consider the example:
+
+            unsigned char out[][1];
+            out[1]="a";
+            out[i][0];
+
+            Here bases out and out are same, but after removing the
+            [i] index, this invariant no longer holds, because
+            out[i] points to the middle of array out.
+
+            TODO: If size of type of the skipped reference is an integer
+            multiply of the size of type of the other reference this
+            invariant can be verified, but even then it is not completely
+            safe with !flag_strict_aliasing if the other reference contains
+            unbounded array accesses.
+            See   */
+
+            if (!operand_equal_p (TREE_OPERAND (ref1, 1),cheap_array_ref_low_bound (ref1), 0))
+               return 0;
+         }
+         for (; narray_refs2 > narray_refs1; narray_refs2--){
+            ref2 = component_refs2.pop ();
+            ntbaa2--;
+            if (!operand_equal_p (TREE_OPERAND (ref2, 1),cheap_array_ref_low_bound (ref2), 0))
+               return 0;
+         }
+         /* Try to disambiguate matched arrays.  */
+         for (unsigned int i = 0; i < narray_refs1; i++){
+            int cmp = nonoverlapping_array_refs_p (component_refs1.pop (),component_refs2.pop ());
+            ntbaa1--;
+            ntbaa2--;
+            if (cmp == 1 && !partial_overlap){
+               ++self->alias_stats.nonoverlapping_refs_since_match_p_no_alias;
+               return 1;
+            }
+            if (cmp == -1){
+               seen_unmatched_ref_p = true;
+               /* We can not maintain the invariant that bases are either
+               same or completely disjoint.  However we can still recover
+               from type based alias analysis if we reach references to
+               same sizes.  We do not attempt to match array sizes, so
+               just finish array walking and look for component refs.  */
+               if (ntbaa1 < 0 || ntbaa2 < 0){
+                  ++self->alias_stats.nonoverlapping_refs_since_match_p_may_alias;
+                  return -1;
+               }
+               for (i++; i < narray_refs1; i++){
+                  component_refs1.pop ();
+                  component_refs2.pop ();
+                  ntbaa1--;
+                  ntbaa2--;
+               }
+               break;
+            }
+            partial_overlap = false;
+         }
+      }
+
+      /* Next look for component_refs.  */
+      do{
+         if (component_refs1.is_empty ()){
+            ++self->alias_stats.nonoverlapping_refs_since_match_p_must_overlap;
+            return 0;
+         }
+         ref1 = component_refs1.pop ();
+         ntbaa1--;
+         if (TREE_CODE (ref1) != COMPONENT_REF){
+            seen_unmatched_ref_p = true;
+            if (ntbaa1 < 0 || ntbaa2 < 0){
+               ++self->alias_stats.nonoverlapping_refs_since_match_p_may_alias;
+               return -1;
+            }
+         }
+      }while (!RECORD_OR_UNION_TYPE_P (TREE_TYPE (TREE_OPERAND (ref1, 0))));
+
+      do{
+         if (component_refs2.is_empty ()){
+            ++self->alias_stats.nonoverlapping_refs_since_match_p_must_overlap;
+            return 0;
+         }
+         ref2 = component_refs2.pop ();
+         ntbaa2--;
+         if (TREE_CODE (ref2) != COMPONENT_REF){
+            if (ntbaa1 < 0 || ntbaa2 < 0){
+               ++self->alias_stats.nonoverlapping_refs_since_match_p_may_alias;
+               return -1;
+            }
+            seen_unmatched_ref_p = true;
+         }
+      }while (!RECORD_OR_UNION_TYPE_P (TREE_TYPE (TREE_OPERAND (ref2, 0))));
+
+      /* BIT_FIELD_REF and VIEW_CONVERT_EXPR are taken off the vectors
+      earlier.  */
+      gcc_checking_assert (TREE_CODE (ref1) == COMPONENT_REF && TREE_CODE (ref2) == COMPONENT_REF);
+
+      tree field1 = TREE_OPERAND (ref1, 1);
+      tree field2 = TREE_OPERAND (ref2, 1);
+
+      /* ??? We cannot simply use the type of operand #0 of the refs here
+      as the Fortran compiler smuggles type punning into COMPONENT_REFs
+      for common blocks instead of using unions like everyone else.  */
+      tree type1 = DECL_CONTEXT (field1);
+      tree type2 = DECL_CONTEXT (field2);
+
+      partial_overlap = false;
+
+      /* If we skipped array refs on type of different sizes, we can
+      no longer be sure that there are not partial overlaps.  */
+      if (seen_unmatched_ref_p && ntbaa1 >= 0 && ntbaa2 >= 0
+      && !operand_equal_p (TYPE_SIZE (type1), TYPE_SIZE (type2), 0)){
+         ++self->alias_stats.nonoverlapping_refs_since_match_p_may_alias;
+         return -1;
+      }
+
+      int cmp = nonoverlapping_component_refs_p_1 (field1, field2);
+      if (cmp == -1){
+         ++self->alias_stats.nonoverlapping_refs_since_match_p_may_alias;
+         return -1;
+      }else if (cmp == 1){
+         ++self->alias_stats.nonoverlapping_refs_since_match_p_no_alias;
+         return 1;
+      }
+   }
+}
+
+/* Return true if an indirect reference based on *PTR1 constrained
+   to [OFFSET1, OFFSET1 + MAX_SIZE1) may alias a variable based on BASE2
+   constrained to [OFFSET2, OFFSET2 + MAX_SIZE2).  *PTR1 and BASE2 have
+   the alias sets BASE1_ALIAS_SET and BASE2_ALIAS_SET which can be -1
+   in which case they are computed on-demand.  REF1 and REF2
+   if non-NULL are the complete memory reference trees.  */
+//原型 indirect_ref_may_alias_decl_p tree-ssa-alias.cc
+static bool indirect_ref_may_alias_decl_p (MtcsAlias *self,tree ref1 ATTRIBUTE_UNUSED, tree base1,
+                poly_int64 offset1, poly_int64 max_size1,
+                poly_int64 size1,
+                alias_set_type ref1_alias_set,
+                alias_set_type base1_alias_set,
+                tree ref2 ATTRIBUTE_UNUSED, tree base2,
+                poly_int64 offset2, poly_int64 max_size2,
+                poly_int64 size2,
+                alias_set_type ref2_alias_set,
+                alias_set_type base2_alias_set, bool tbaa_p)
+{
+  tree ptr1;
+  tree ptrtype1, dbase2;
+
+  gcc_checking_assert ((TREE_CODE (base1) == MEM_REF
+         || TREE_CODE (base1) == TARGET_MEM_REF)
+             && DECL_P (base2));
+
+  ptr1 = TREE_OPERAND (base1, 0);
+  poly_offset_int moff = mem_ref_offset (base1) << LOG2_BITS_PER_UNIT;
+
+  /* If only one reference is based on a variable, they cannot alias if
+     the pointer access is beyond the extent of the variable access.
+     (the pointer base cannot validly point to an offset less than zero
+     of the variable).
+     ???  IVOPTs creates bases that do not honor this restriction,
+     so do not apply this optimization for TARGET_MEM_REFs.  */
+  if (TREE_CODE (base1) != TARGET_MEM_REF && !ranges_maybe_overlap_p (offset1 + moff, -1, offset2, max_size2))
+    return false;
+
+  /* If the pointer based access is bigger than the variable they cannot
+     alias.  This is similar to the check below where we use TBAA to
+     increase the size of the pointer based access based on the dynamic
+     type of a containing object we can infer from it.  */
+  poly_int64 dsize2;
+  if (known_size_p (size1)
+      && poly_int_tree_p (DECL_SIZE (base2), &dsize2)
+      && known_lt (dsize2, size1))
+    return false;
+
+  /* They also cannot alias if the pointer may not point to the decl.  */
+  if (!ptr_deref_may_alias_decl_p(self,ptr1, base2))
+    return false;
+
+  /* Disambiguations that rely on strict aliasing rules follow.  */
+  if (!flag_strict_aliasing || !tbaa_p)
+    return true;
+
+  /* If the alias set for a pointer access is zero all bets are off.  */
+  if (base1_alias_set == 0 || base2_alias_set == 0)
+    return true;
+
+  /* When we are trying to disambiguate an access with a pointer dereference
+     as base versus one with a decl as base we can use both the size
+     of the decl and its dynamic type for extra disambiguation.
+     ???  We do not know anything about the dynamic type of the decl
+     other than that its alias-set contains base2_alias_set as a subset
+     which does not help us here.  */
+  /* As we know nothing useful about the dynamic type of the decl just
+     use the usual conflict check rather than a subset test.
+     ???  We could introduce -fvery-strict-aliasing when the language
+     does not allow decls to have a dynamic type that differs from their
+     static type.  Then we can check
+     !alias_set_subset_of (base1_alias_set, base2_alias_set) instead.  */
+  if (base1_alias_set != base2_alias_set
+      && !mtcs_alias_alias_sets_conflict_p/*!alias_sets_conflict_p*/(self,base1_alias_set, base2_alias_set))
+    return false;
+
+  ptrtype1 = TREE_TYPE (TREE_OPERAND (base1, 1));
+
+  /* If the size of the access relevant for TBAA through the pointer
+     is bigger than the size of the decl we can't possibly access the
+     decl via that pointer.  */
+  if (/* ???  This in turn may run afoul when a decl of type T which is
+    a member of union type U is accessed through a pointer to
+    type U and sizeof T is smaller than sizeof U.  */
+      TREE_CODE (TREE_TYPE (ptrtype1)) != UNION_TYPE
+      && TREE_CODE (TREE_TYPE (ptrtype1)) != QUAL_UNION_TYPE
+      && compare_sizes (DECL_SIZE (base2),TYPE_SIZE (TREE_TYPE (ptrtype1))) < 0)
+    return false;
+
+  if (!ref2)
+    return true;
+
+  /* If the decl is accessed via a MEM_REF, reconstruct the base
+     we can use for TBAA and an appropriately adjusted offset.  */
+  dbase2 = ref2;
+  while (handled_component_p (dbase2))
+    dbase2 = TREE_OPERAND (dbase2, 0);
+  poly_int64 doffset1 = offset1;
+  poly_offset_int doffset2 = offset2;
+  if (TREE_CODE (dbase2) == MEM_REF || TREE_CODE (dbase2) == TARGET_MEM_REF){
+      doffset2 -= mem_ref_offset (dbase2) << LOG2_BITS_PER_UNIT;
+      tree ptrtype2 = TREE_TYPE (TREE_OPERAND (dbase2, 1));
+      /* If second reference is view-converted, give up now.  */
+      if (same_type_for_tbaa(self,TREE_TYPE (dbase2), TREE_TYPE (ptrtype2)) != 1)
+   return true;
+    }
+
+  /* If first reference is view-converted, give up now.  */
+  if (same_type_for_tbaa(self,TREE_TYPE (base1), TREE_TYPE (ptrtype1)) != 1)
+    return true;
+
+  /* If both references are through the same type, they do not alias
+     if the accesses do not overlap.  This does extra disambiguation
+     for mixed/pointer accesses but requires strict aliasing.
+     For MEM_REFs we require that the component-ref offset we computed
+     is relative to the start of the type which we ensure by
+     comparing rvalue and access type and disregarding the constant
+     pointer offset.
+
+     But avoid treating variable length arrays as "objects", instead assume they
+     can overlap by an exact multiple of their element size.
+     See gcc.dg/torture/alias-2.c.  */
+  if (((TREE_CODE (base1) != TARGET_MEM_REF
+       || (!TMR_INDEX (base1) && !TMR_INDEX2 (base1)))
+       && (TREE_CODE (dbase2) != TARGET_MEM_REF
+      || (!TMR_INDEX (dbase2) && !TMR_INDEX2 (dbase2))))
+      && same_type_for_tbaa(self,TREE_TYPE (base1), TREE_TYPE (dbase2)) == 1){
+      bool partial_overlap = (TREE_CODE (TREE_TYPE (base1)) == ARRAY_TYPE
+               && (TYPE_SIZE (TREE_TYPE (base1))
+               && TREE_CODE (TYPE_SIZE (TREE_TYPE (base1))) != INTEGER_CST));
+      if (!partial_overlap  && !ranges_maybe_overlap_p (doffset1, max_size1, doffset2, max_size2))
+   return false;
+      if (!ref1 || !ref2
+     /* If there is must alias, there is no use disambiguating further.  */
+     || (!partial_overlap  && known_eq (size1, max_size1) && known_eq (size2, max_size2)))
+   return true;
+      int res = nonoverlapping_refs_since_match_p(self,base1, ref1, base2, ref2, partial_overlap);
+      if (res == -1)
+   return !nonoverlapping_component_refs_p(self,ref1, ref2);
+      return !res;
+    }
+
+  /* Do access-path based disambiguation.  */
+  if (ref1 && ref2 && (handled_component_p (ref1) || handled_component_p (ref2)))
+    return aliasing_component_refs_p(self,ref1,
+                  ref1_alias_set, base1_alias_set,
+                  offset1, max_size1,
+                  ref2,
+                  ref2_alias_set, base2_alias_set,
+                  offset2, max_size2);
+
+  return true;
+}
+
+/* Return true if two memory references based on the variables BASE1
+   and BASE2 constrained to [OFFSET1, OFFSET1 + MAX_SIZE1) and
+   [OFFSET2, OFFSET2 + MAX_SIZE2) may alias.  REF1 and REF2
+   if non-NULL are the complete memory reference trees.  */
+//原型 decl_refs_may_alias_p tree-ssa-alias.cc
+static bool decl_refs_may_alias_p (MtcsAlias *self,tree ref1, tree base1,
+             poly_int64 offset1, poly_int64 max_size1,
+             poly_int64 size1,
+             tree ref2, tree base2,
+             poly_int64 offset2, poly_int64 max_size2,
+             poly_int64 size2)
+{
+   gcc_checking_assert (DECL_P (base1) && DECL_P (base2));
+
+   /* If both references are based on different variables, they cannot alias.  */
+   if (mtcs_alias_compare_base_decls/*!compare_base_decls*/(self,base1, base2) == 0)
+      return false;
+
+   /* If both references are based on the same variable, they cannot alias if
+   the accesses do not overlap.  */
+   if (!ranges_maybe_overlap_p (offset1, max_size1, offset2, max_size2))
+      return false;
+
+   /* If there is must alias, there is no use disambiguating further.  */
+   if (known_eq (size1, max_size1) && known_eq (size2, max_size2))
+      return true;
+
+   /* For components with variable position, the above test isn't sufficient,
+   so we disambiguate component references manually.  */
+   if (ref1 && ref2
+   && handled_component_p (ref1) && handled_component_p (ref2)
+   && nonoverlapping_refs_since_match_p(self,NULL, ref1, NULL, ref2, false) == 1)
+      return false;
+
+   return true;
+}
+
+
+/* Return true if two indirect references based on *PTR1
+   and *PTR2 constrained to [OFFSET1, OFFSET1 + MAX_SIZE1) and
+   [OFFSET2, OFFSET2 + MAX_SIZE2) may alias.  *PTR1 and *PTR2 have
+   the alias sets BASE1_ALIAS_SET and BASE2_ALIAS_SET which can be -1
+   in which case they are computed on-demand.  REF1 and REF2
+   if non-NULL are the complete memory reference trees. */
+
+static bool indirect_refs_may_alias_p (MtcsAlias *self,tree ref1 ATTRIBUTE_UNUSED, tree base1,
+            poly_int64 offset1, poly_int64 max_size1,
+            poly_int64 size1,
+            alias_set_type ref1_alias_set,
+            alias_set_type base1_alias_set,
+            tree ref2 ATTRIBUTE_UNUSED, tree base2,
+            poly_int64 offset2, poly_int64 max_size2,
+            poly_int64 size2,
+            alias_set_type ref2_alias_set,
+            alias_set_type base2_alias_set, bool tbaa_p)
+{
+   tree ptr1;
+   tree ptr2;
+   tree ptrtype1, ptrtype2;
+
+   gcc_checking_assert ((TREE_CODE (base1) == MEM_REF
+   || TREE_CODE (base1) == TARGET_MEM_REF)
+   && (TREE_CODE (base2) == MEM_REF
+   || TREE_CODE (base2) == TARGET_MEM_REF));
+
+   ptr1 = TREE_OPERAND (base1, 0);
+   ptr2 = TREE_OPERAND (base2, 0);
+
+   /* If both bases are based on pointers they cannot alias if they may not
+   point to the same memory object or if they point to the same object
+   and the accesses do not overlap.  */
+   if ((!cfun || gimple_in_ssa_p (cfun))
+   && operand_equal_p (ptr1, ptr2, 0)
+   && (((TREE_CODE (base1) != TARGET_MEM_REF
+   || (!TMR_INDEX (base1) && !TMR_INDEX2 (base1)))
+   && (TREE_CODE (base2) != TARGET_MEM_REF
+   || (!TMR_INDEX (base2) && !TMR_INDEX2 (base2))))
+   || (TREE_CODE (base1) == TARGET_MEM_REF
+   && TREE_CODE (base2) == TARGET_MEM_REF
+   && (TMR_STEP (base1) == TMR_STEP (base2)
+   || (TMR_STEP (base1) && TMR_STEP (base2)
+   && operand_equal_p (TMR_STEP (base1),
+   TMR_STEP (base2), 0)))
+   && (TMR_INDEX (base1) == TMR_INDEX (base2)
+   || (TMR_INDEX (base1) && TMR_INDEX (base2)
+   && operand_equal_p (TMR_INDEX (base1),
+   TMR_INDEX (base2), 0)))
+   && (TMR_INDEX2 (base1) == TMR_INDEX2 (base2)
+   || (TMR_INDEX2 (base1) && TMR_INDEX2 (base2)
+   && operand_equal_p (TMR_INDEX2 (base1),
+   TMR_INDEX2 (base2), 0)))))){
+      poly_offset_int moff1 = mem_ref_offset (base1) << LOG2_BITS_PER_UNIT;
+      poly_offset_int moff2 = mem_ref_offset (base2) << LOG2_BITS_PER_UNIT;
+      if (!ranges_maybe_overlap_p (offset1 + moff1, max_size1, offset2 + moff2, max_size2))
+         return false;
+      /* If there is must alias, there is no use disambiguating further.  */
+      if (known_eq (size1, max_size1) && known_eq (size2, max_size2))
+         return true;
+      if (ref1 && ref2){
+         int res = nonoverlapping_refs_since_match_p(self,NULL, ref1, NULL, ref2,false);
+         if (res != -1)
+            return !res;
+      }
+   }
+   if (!ptr_derefs_may_alias_p (ptr1, ptr2))
+      return false;
+
+   /* Disambiguations that rely on strict aliasing rules follow.  */
+   if (!flag_strict_aliasing || !tbaa_p)
+      return true;
+
+   ptrtype1 = TREE_TYPE (TREE_OPERAND (base1, 1));
+   ptrtype2 = TREE_TYPE (TREE_OPERAND (base2, 1));
+
+   /* If the alias set for a pointer access is zero all bets are off.  */
+   if (base1_alias_set == 0 || base2_alias_set == 0)
+      return true;
+
+   /* Do type-based disambiguation.  */
+   if (base1_alias_set != base2_alias_set
+         && !mtcs_alias_alias_sets_conflict_p/*!alias_sets_conflict_p*/(self,base1_alias_set, base2_alias_set))
+      return false;
+
+   /* If either reference is view-converted, give up now.  */
+   if (same_type_for_tbaa(self,TREE_TYPE (base1), TREE_TYPE (ptrtype1)) != 1
+   || same_type_for_tbaa(self,TREE_TYPE (base2), TREE_TYPE (ptrtype2)) != 1)
+      return true;
+
+   /* If both references are through the same type, they do not alias
+   if the accesses do not overlap.  This does extra disambiguation
+   for mixed/pointer accesses but requires strict aliasing.  */
+   if ((TREE_CODE (base1) != TARGET_MEM_REF
+   || (!TMR_INDEX (base1) && !TMR_INDEX2 (base1)))
+   && (TREE_CODE (base2) != TARGET_MEM_REF
+   || (!TMR_INDEX (base2) && !TMR_INDEX2 (base2)))
+   && same_type_for_tbaa(self,TREE_TYPE (ptrtype1),
+   TREE_TYPE (ptrtype2)) == 1){
+      /* But avoid treating arrays as "objects", instead assume they
+      can overlap by an exact multiple of their element size.
+      See gcc.dg/torture/alias-2.c.  */
+      bool partial_overlap = TREE_CODE (TREE_TYPE (ptrtype1)) == ARRAY_TYPE;
+
+      if (!partial_overlap && !ranges_maybe_overlap_p (offset1, max_size1, offset2, max_size2))
+         return false;
+      if (!ref1 || !ref2
+      || (!partial_overlap  && known_eq (size1, max_size1) && known_eq (size2, max_size2)))
+         return true;
+      int res = nonoverlapping_refs_since_match_p(self,base1, ref1, base2, ref2,partial_overlap);
+      if (res == -1)
+         return !nonoverlapping_component_refs_p(self,ref1, ref2);
+      return !res;
+   }
+
+   /* Do access-path based disambiguation.  */
+   if (ref1 && ref2 && (handled_component_p (ref1) || handled_component_p (ref2)))
+      return aliasing_component_refs_p(self,ref1,
+                                       ref1_alias_set, base1_alias_set,
+                                       offset1, max_size1,
+                                       ref2,
+                                       ref2_alias_set, base2_alias_set,
+                                       offset2, max_size2);
+
+   return true;
+}
+
+/* Return true, if the two memory references REF1 and REF2 may alias.  */
+//原型 refs_may_alias_p_2 tree-ssa-alias.cc
+static bool refs_may_alias_p_2 (MtcsAlias *self,ao_ref *ref1, ao_ref *ref2, bool tbaa_p)
+{
+   tree base1, base2;
+   poly_int64 offset1 = 0, offset2 = 0;
+   poly_int64 max_size1 = -1, max_size2 = -1;
+   bool var1_p, var2_p, ind1_p, ind2_p;
+   gcc_checking_assert ((!ref1->ref
+         || TREE_CODE (ref1->ref) == SSA_NAME
+         || DECL_P (ref1->ref)
+         || TREE_CODE (ref1->ref) == STRING_CST
+         || handled_component_p (ref1->ref)
+         || TREE_CODE (ref1->ref) == MEM_REF
+         || TREE_CODE (ref1->ref) == TARGET_MEM_REF
+         || TREE_CODE (ref1->ref) == WITH_SIZE_EXPR)
+         && (!ref2->ref
+         || TREE_CODE (ref2->ref) == SSA_NAME
+         || DECL_P (ref2->ref)
+         || TREE_CODE (ref2->ref) == STRING_CST
+         || handled_component_p (ref2->ref)
+         || TREE_CODE (ref2->ref) == MEM_REF
+         || TREE_CODE (ref2->ref) == TARGET_MEM_REF
+         || TREE_CODE (ref2->ref) == WITH_SIZE_EXPR));
+
+   /* Decompose the references into their base objects and the access.  */
+   base1 = ao_ref_base (ref1);
+   offset1 = ref1->offset;
+   max_size1 = ref1->max_size;
+   base2 = ao_ref_base (ref2);
+   offset2 = ref2->offset;
+   max_size2 = ref2->max_size;
+
+   /* We can end up with registers or constants as bases for example from
+   *D.1663_44 = VIEW_CONVERT_EXPR<struct DB_LSN>(__tmp$B0F64_59);
+   which is seen as a struct copy.  */
+   if (TREE_CODE (base1) == SSA_NAME
+   || TREE_CODE (base1) == CONST_DECL
+   || TREE_CODE (base1) == CONSTRUCTOR
+   || TREE_CODE (base1) == ADDR_EXPR
+   || CONSTANT_CLASS_P (base1)
+   || TREE_CODE (base2) == SSA_NAME
+   || TREE_CODE (base2) == CONST_DECL
+   || TREE_CODE (base2) == CONSTRUCTOR
+   || TREE_CODE (base2) == ADDR_EXPR
+   || CONSTANT_CLASS_P (base2))
+      return false;
+
+   /* Two volatile accesses always conflict.  */
+   if (ref1->volatile_p && ref2->volatile_p)
+      return true;
+
+   /* refN->ref may convey size information, do not confuse our workers
+   with that but strip it - ao_ref_base took it into account already.  */
+   tree ref1ref = ref1->ref;
+   if (ref1ref && TREE_CODE (ref1ref) == WITH_SIZE_EXPR)
+      ref1ref = TREE_OPERAND (ref1ref, 0);
+   tree ref2ref = ref2->ref;
+   if (ref2ref && TREE_CODE (ref2ref) == WITH_SIZE_EXPR)
+      ref2ref = TREE_OPERAND (ref2ref, 0);
+
+   /* Defer to simple offset based disambiguation if we have
+   references based on two decls.  Do this before defering to
+   TBAA to handle must-alias cases in conformance with the
+   GCC extension of allowing type-punning through unions.  */
+   var1_p = DECL_P (base1);
+   var2_p = DECL_P (base2);
+   if (var1_p && var2_p)
+      return decl_refs_may_alias_p(self,ref1ref, base1, offset1, max_size1,
+                                    ref1->size,
+                                    ref2ref, base2, offset2, max_size2,
+                                    ref2->size);
+
+   /* We can end up referring to code via function and label decls.
+   As we likely do not properly track code aliases conservatively
+   bail out.  */
+   if (TREE_CODE (base1) == FUNCTION_DECL
+   || TREE_CODE (base1) == LABEL_DECL
+   || TREE_CODE (base2) == FUNCTION_DECL
+   || TREE_CODE (base2) == LABEL_DECL)
+      return true;
+
+   /* Handle restrict based accesses.
+   ???  ao_ref_base strips inner MEM_REF [&decl], recover from that
+   here.  */
+   tree rbase1 = base1;
+   tree rbase2 = base2;
+   if (var1_p){
+      rbase1 = ref1ref;
+      if (rbase1)
+         while (handled_component_p (rbase1))
+            rbase1 = TREE_OPERAND (rbase1, 0);
+   }
+   if (var2_p){
+      rbase2 = ref2ref;
+      if (rbase2)
+         while (handled_component_p (rbase2))
+            rbase2 = TREE_OPERAND (rbase2, 0);
+   }
+   if (rbase1 && rbase2
+   && (TREE_CODE (rbase1) == MEM_REF || TREE_CODE (rbase1) == TARGET_MEM_REF)
+   && (TREE_CODE (rbase2) == MEM_REF || TREE_CODE (rbase2) == TARGET_MEM_REF)
+   /* If the accesses are in the same restrict clique... */
+   && MR_DEPENDENCE_CLIQUE (rbase1) == MR_DEPENDENCE_CLIQUE (rbase2)
+   /* But based on different pointers they do not alias.  */
+   && MR_DEPENDENCE_BASE (rbase1) != MR_DEPENDENCE_BASE (rbase2))
+      return false;
+
+   ind1_p = (TREE_CODE (base1) == MEM_REF
+               || TREE_CODE (base1) == TARGET_MEM_REF);
+               ind2_p = (TREE_CODE (base2) == MEM_REF
+               || TREE_CODE (base2) == TARGET_MEM_REF);
+
+   /* Canonicalize the pointer-vs-decl case.  */
+   if (ind1_p && var2_p){
+      std::swap (offset1, offset2);
+      std::swap (max_size1, max_size2);
+      std::swap (base1, base2);
+      std::swap (ref1, ref2);
+      std::swap (ref1ref, ref2ref);
+      var1_p = true;
+      ind1_p = false;
+      var2_p = false;
+      ind2_p = true;
+   }
+   /* First defer to TBAA if possible.  */
+   if (tbaa_p  && flag_strict_aliasing
+         && !mtcs_alias_alias_sets_conflict_p/*!alias_sets_conflict_p*/(self,
+               mtcs_alias_ao_ref_alias_set/*!ao_ref_alias_set*/(self,ref1),
+               mtcs_alias_ao_ref_alias_set/*!ao_ref_alias_set*/(self,ref2)))
+      return false;
+   /* If the reference is based on a pointer that points to memory
+   that may not be written to then the other reference cannot possibly
+   clobber it.  */
+   if ((TREE_CODE (TREE_OPERAND (base2, 0)) == SSA_NAME
+   && SSA_NAME_POINTS_TO_READONLY_MEMORY (TREE_OPERAND (base2, 0)))
+   || (ind1_p && TREE_CODE (TREE_OPERAND (base1, 0)) == SSA_NAME
+   && SSA_NAME_POINTS_TO_READONLY_MEMORY (TREE_OPERAND (base1, 0))))
+      return false;
+
+   /* Dispatch to the pointer-vs-decl or pointer-vs-pointer disambiguators.  */
+   if (var1_p && ind2_p)
+      return indirect_ref_may_alias_decl_p(self,ref2ref, base2,
+                                                offset2, max_size2, ref2->size,
+                                                mtcs_alias_ao_ref_alias_set/*!ao_ref_alias_set*/(self,ref2),
+                                                ao_ref_base_alias_set (ref2),
+                                                ref1ref, base1,
+                                                offset1, max_size1, ref1->size,
+                                                mtcs_alias_ao_ref_alias_set/*!ao_ref_alias_set*/(self,ref1),
+                                                ao_ref_base_alias_set (ref1),
+                                                tbaa_p);
+   else if (ind1_p && ind2_p)
+      return indirect_refs_may_alias_p(self,ref1ref, base1,
+                                                offset1, max_size1, ref1->size,
+                                                mtcs_alias_ao_ref_alias_set/*!ao_ref_alias_set*/(self,ref1),
+                                                ao_ref_base_alias_set (ref1),
+                                                ref2ref, base2,
+                                                offset2, max_size2, ref2->size,
+                                                mtcs_alias_ao_ref_alias_set/*!ao_ref_alias_set*/(self,ref2),
+                                                ao_ref_base_alias_set (ref2),
+                                                tbaa_p);
+
+   gcc_unreachable ();
+}
+
+/* Return true, if the two memory references REF1 and REF2 may alias
+   and update statistics.  */
+//原型 refs_may_alias_p_1 tree-ssa.alias.h  tree-ssa.alias.h
+bool mtcs_alias_refs_may_alias_p_1 (MtcsAlias *self,ao_ref *ref1, ao_ref *ref2, bool tbaa_p)
+{
+   bool res = refs_may_alias_p_2(self,ref1, ref2, tbaa_p);
+   if (res)
+      ++self->alias_stats.refs_may_alias_p_may_alias;
+   else
+      ++self->alias_stats.refs_may_alias_p_no_alias;
+   return res;
+}
+
+/* If the statement STMT may clobber the memory reference REF return true,
+   otherwise return false.  */
+//原型 stmt_may_clobber_ref_p_1 tree-ssa.alias.h  tree-ssa.alias.h
+bool mtcs_alias_stmt_may_clobber_ref_p_1 (MtcsAlias *self,gimple *stmt, ao_ref *ref, bool tbaa_p)
+{
+   if (is_gimple_call (stmt)){
+      tree lhs = gimple_call_lhs (stmt);
+      if (lhs  && TREE_CODE (lhs) != SSA_NAME){
+         ao_ref r;
+         ao_ref_init (&r, lhs);
+         if (mtcs_alias_refs_may_alias_p_1/*!refs_may_alias_p_1*/(self,ref, &r, tbaa_p))
+            return true;
+      }
+      return call_may_clobber_ref_p_1 (as_a <gcall *> (stmt), ref, tbaa_p);
+   }else if (gimple_assign_single_p (stmt)){
+      tree lhs = gimple_assign_lhs (stmt);
+      if (TREE_CODE (lhs) != SSA_NAME){
+         ao_ref r;
+         ao_ref_init (&r, lhs);
+         return mtcs_alias_refs_may_alias_p_1/*!refs_may_alias_p_1*/(self,ref, &r, tbaa_p);
+      }
+   }else if (gimple_code (stmt) == GIMPLE_ASM)
+      return true;
+
+   return false;
+}
+
+//原型 stmt_may_clobber_ref_p tree-ssa.alias.h  tree-ssa.alias.h
+bool mtcs_alias_stmt_may_clobber_ref_p (MtcsAlias *self,gimple *stmt, tree ref, bool tbaa_p)
+{
+   ao_ref r;
+   ao_ref_init (&r, ref);
+   return mtcs_alias_stmt_may_clobber_ref_p_1/*!stmt_may_clobber_ref_p_1*/(self,stmt, &r, tbaa_p);
+}
+
+/* Returns the reference alias set of the memory reference *REF.  */
+//原型 ao_ref_alias_set tree-ssa.alias.h  tree-ssa.alias.h
+alias_set_type mtcs_alias_ao_ref_alias_set (MtcsAlias *self,ao_ref *ref)
+{
+   if (ref->ref_alias_set != -1)
+      return ref->ref_alias_set;
+   if (!ref->ref)
+      return 0;
+   ref->ref_alias_set = mtcs_alias_get_alias_set/*!get_alias_set*/(self,ref->ref);
+   return ref->ref_alias_set;
 }
 
 static void mtcsAliasInit(MtcsAlias *self)

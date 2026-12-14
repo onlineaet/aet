@@ -57,7 +57,6 @@ void       class_ctor_parser_return(ClassCtor *self,nboolean isConstructor);
 nboolean   class_ctor_add_return_stmt(ClassCtor *self);
 nboolean   class_ctor_have_default_field(ClassCtor *self,ClassName *className);
 tree       class_ctor_create_default_decl(ClassCtor *self,ClassName *className,tree structType);
-void       class_ctor_build_default_define(ClassCtor *self,ClassName *className);
 nboolean   class_ctor_have_default_define(ClassCtor *self,ClassName *className);
 nboolean   class_ctor_is(ClassCtor *self,struct c_declarator *declarator,ClassName *className);
 void       class_ctor_add_super_keyword(ClassCtor *self,ClassName *className);
@@ -77,6 +76,8 @@ nboolean   class_ctor_is_artificial(ClassCtor *self,ClassName *className);
 void       class_ctor_add_call(ClassCtor *self,tree call);
 
 nboolean   class_ctor_parser_from_specs(ClassCtor *self,ClassName *className,struct c_declspecs *specs);
+
+void class_ctor_build_default_define_new(ClassCtor *self,ClassName *className,NString *codes);
 
 #endif
 

@@ -95,7 +95,7 @@ nboolean class_mgr_set_type(ClassMgr *self,location_t loc,char *sysClassName,
    }
    ClassInfo *info=n_hash_table_lookup(self->mgrHash,sysClassName);
    info->type=classType;
-   info->permission=permission;
+   info->permission = permission;
    info->isFinal=isFinal;
    info->declLoc=loc;//声明的位置 class$ A
    if(isFinal){
@@ -113,8 +113,6 @@ nboolean class_mgr_set_type(ClassMgr *self,location_t loc,char *sysClassName,
       error_at(loc,"接口%qs的名字不能含有%qs或%qs。",sysClassName,AET_ROOT_OBJECT,AET_ROOT_CLASS);
       return FALSE;
    }
-   //是否带属性mtcs intrinsic
-   class_info_set_intrinsic_class(info);
    return TRUE;
 }
 
@@ -168,7 +166,6 @@ ClassName *class_mgr_get_class_name_by_user(ClassMgr *self,char *userClassName)
    NFile *inFnames=n_file_new(in_fnames[0]);
    NFile  *inc=n_file_get_canonical_file(inFnames);
    const char *parentDir=n_file_get_parent(inc);
-   n_warning("classmgr.c 00 有两个相同的类名:%s in_fnames:%s\n",result->className.sysName),in_fnames[0];
    while (n_hash_table_iter_next(&iter, &key, &value)) {
       ClassInfo *info = (ClassInfo *)value;
       if(strcmp(info->className.userName,userClassName)==0){
@@ -732,10 +729,13 @@ static nboolean eachInterface(ClassMgr *self,ClassName *from,ClassName *iface)
    int i=0;
    for(i=0;i<ifaceFuncsArray->len;i++){
       ClassFunc *interfaceMethod=(ClassFunc *)n_ptr_array_index(ifaceFuncsArray,i);
-      if(class_func_is_interface_reserve(interfaceMethod)) //是接口需要保留的ref和unref
-         continue;
       char *atSysName=NULL;
       ClassFunc *impl=func_mgr_get_interface_impl(func_mgr_get(),from, interfaceMethod,&atSysName);//获得接口的实现类和方法
+      if(class_func_is_divide(interfaceMethod)){
+         printf("这是一个分裂函数---%s impl:%p\n",interfaceMethod->orgiName,impl);
+         gcc_assert(!impl);
+         continue;
+      }
       if(impl==NULL && !class_info_is_abstract_class(info)){
          error("类%qs没有实现接口%qs的方法%qs。",from->userName,iface->userName,interfaceMethod->orgiName);
          return FALSE;
@@ -869,8 +869,6 @@ static void creatNeedCheckFunc(ClassMgr *self,ClassName *className)
             int j=0;
             for(j=0;j<ifaceFuncsArray->len;j++){
                ClassFunc *interfaceMethod=(ClassFunc *)n_ptr_array_index(ifaceFuncsArray,j);
-               if(class_func_is_interface_reserve(interfaceMethod)) //是接口需要保留的ref和unref
-                  continue;
                ClassFunc *needImpl=func_mgr_get_func_by_raw_mangle(func_mgr_get(),
                      className,interfaceMethod->rawMangleName);
                if(!needImpl){
@@ -926,9 +924,6 @@ static void saveInterfaceMethod(ClassMgr *self,ClassName *className)
       for(j=0;j<ifaceFuncsArray->len;j++){
          ClassFunc *interfaceMethod=(ClassFunc *)n_ptr_array_index(ifaceFuncsArray,j);
          n_debug("classmgr.c saveInterfaceMethod 11 %s %s\n",ifaceInfo->className.sysName,interfaceMethod->orgiName);
-         //是接口需要保留的ref和unref
-         if(class_func_is_interface_reserve(interfaceMethod))
-            continue;
          char *atSysName=NULL;
          //获得接口的实现类
          ClassFunc *impl=func_mgr_get_interface_impl(func_mgr_get(),className, interfaceMethod,&atSysName);

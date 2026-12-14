@@ -66,62 +66,34 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #include "classfunc.h"
 #include "funcmgr.h"
 #include "varmgr.h"
+#include "classinfo.h"
+#include "ifaceimpl.h"
 
 static void classBuildBuild(ClassBuild *self)
 {
 }
 
-static void createVar(char *className,char *result)
-{
-   char temp[255];
-   sprintf(temp,"aclass%s",className);
-   unsigned int hash=aet_utils_create_hash(temp,strlen(temp));
-   sprintf(result,"_%s%u",temp,hash);
-}
-
-/**
- * 创建生成aclass的函数名，如:
- * static  AClass *_createAClass_debug_ARandom_123(debug_ARandom *self)
-   {
-       static AClass *_aclassdebug_ARandom3488912659=NULL;
-       if(_aclassdebug_ARandom3488912659!=NULL){
-           return _aclassdebug_ARandom3488912659;
-       }
-       debug_AClass *obj=({ debug_AClass *temp;
-           temp=debug_AClass.newObject(sizeof(debug_AClass));
-           temp->objectSize=sizeof(debug_AClass);
-           debug_AClass_init_1234ergR5678_debug_AClass(temp);
-           temp->AClass();temp;});
-       obj->name=strdup("ARandom");//这里是具体内容
-       obj->packageName=strdup("com.dnn");
-      _aclassdebug_ARandom3488912659=obj;
-       return _aclassdebug_ARandom3488912659;
-    }
- */
-
-/**
- * 生成类或接口的静态get_class代码
- */
-char *class_build_create_get_aclass_codes(ClassBuild *self,ClassName *className)
+static char *createAClassCodes(ClassBuild *self,ClassName *className,char *funcName)
 {
    ClassName *oName=class_mgr_get_class_name_by_user(class_mgr_get(), AET_ROOT_OBJECT);
    ClassName *cName=class_mgr_get_class_name_by_user(class_mgr_get(), AET_ROOT_CLASS);
    if(strcmp(oName->package,cName->package)){
-       n_error("%s与%s的包名，应该是一样的。%s %s",AET_ROOT_OBJECT,AET_ROOT_CLASS,oName->package,cName->package);
-       return NULL;
+      n_error("%s与%s的包名，应该是一样的。%s %s",AET_ROOT_OBJECT,AET_ROOT_CLASS,oName->package,cName->package);
+      return NULL;
    }
 
-   ClassFunc * ret = func_mgr_get_static_get_class(func_mgr_get(),className);
-
-   char *funcName = ret->mangleFunName;
    char *varName="aclassIntance";
    NString *codes=n_string_sized_new(512);
 
    ClassInfo *classInfo=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
    nboolean isMtcsClass =class_mgr_is_mtcs_class(class_mgr_get(),className);//是不是mtcs类
    char *varInitCodes=class_info_create_class_code(classInfo);
-   char *initMethod=aet_utils_create_init_method(cName->sysName);
-   n_string_append_printf(codes,"%s *%s(%s *self)\n",cName->sysName,funcName,className->sysName);
+   char initMethod[256];
+   aet_utils_create_init_method(cName->sysName,initMethod);
+   if(!class_info_is_interface(classInfo))
+      n_string_append_printf(codes,"%s * %s(%s *self)\n",cName->sysName,funcName,className->sysName);
+   else
+      n_string_append_printf(codes,"static %s * %s(%s *self)\n",cName->sysName,funcName,className->sysName);
    n_string_append(codes,       "{\n");
    n_string_append_printf(codes,"\tstatic AClass *%s=NULL;\n",varName);
    n_string_append_printf(codes,"\tif(%s!=NULL){\n",varName);
@@ -129,9 +101,9 @@ char *class_build_create_get_aclass_codes(ClassBuild *self,ClassName *className)
    n_string_append(codes,       "\t}\n");
    n_string_append_printf(codes,"\t%s *obj=({ %s *temp;\n",cName->sysName,cName->sysName);
    n_string_append_printf(codes,"\t\t temp=%s.newObject(sizeof(%s),0,0,\"%s\");\n",
-         cName->sysName,cName->sysName,className->sysName);
+   cName->sysName,cName->sysName,className->sysName);
    n_string_append_printf(codes,"\t\t temp->objectSize=sizeof(%s);\n",cName->sysName);
-   n_string_append_printf(codes,"\t\t %s(temp);\n",initMethod);//调用初始化方法
+   n_string_append_printf(codes,"\t\t %s.%s(temp);\n",cName->userName,initMethod);//调用初始化方法
    n_string_append(codes,"\t\t temp->AClass();\n");
    n_string_append(codes,"\t\t temp;});\n");
    n_string_append(codes,varInitCodes);
@@ -143,6 +115,20 @@ char *class_build_create_get_aclass_codes(ClassBuild *self,ClassName *className)
    n_string_append(codes,"}\n");
    return n_string_free(codes,FALSE);
 }
+/**
+ * 生成类或接口的静态get_class代码
+ */
+char *class_build_create_get_aclass_codes(ClassBuild *self,ClassName *className)
+{
+   ClassFunc * ret = func_mgr_get_static_get_class(func_mgr_get(),className);
+   char *funcName = ret->mangleFunName;
+   return createAClassCodes(self,className,funcName);
+}
+
+char *class_build_create_get_aclass_codes_for_iface(ClassBuild *self,ClassName *className,char *funcName)
+{
+   return createAClassCodes(self,className,funcName);
+}
 
 /**
  * Abc.class转成调用get_class方法
@@ -151,16 +137,26 @@ char *class_build_create_get_aclass_codes(ClassBuild *self,ClassName *className)
  */
 tree class_build_build_get_class_call(ClassBuild *self,location_t loc,ClassName *className)
 {
-   ClassFunc *fun = func_mgr_get_static_get_class(func_mgr_get(),className);
+   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   tree fndecl;
+   if(!class_info_is_interface(info)){
+      ClassFunc *fun = func_mgr_get_static_get_class(func_mgr_get(),className);
+      fndecl = fun->fieldDecl;
+   }else{
+      //接口调用Iface.class,说明接口的get_class方法实现在调用的.c文件中。
+      fndecl =  iface_impl_get_aclass_decl(iface_impl_get(),loc,className);
+      iface_impl_add_aclass_impl(iface_impl_get(),className);
+   }
+
    tree selfTree = null_pointer_node;
    vec<tree, va_gc> *parms;
    parms = make_tree_vector ();
    vec_safe_push(parms,selfTree);
-
-   tree newCallExpr = c_build_function_call_vec (loc, vNULL, fun->fieldDecl,parms, NULL);
+   tree newCallExpr = c_build_function_call_vec (loc, vNULL, fndecl,parms, NULL);
    release_tree_vector (parms);
    return newCallExpr;
 }
+
 
 /**
  * 接口类也会有一个初始化方法aet_lang_Abc_init_1234ergR5678_aet_lang_Abc，该方法
@@ -173,8 +169,4 @@ ClassBuild *class_build_new()
 	self->parser = aet_parser_get();
 	return self;
 }
-
-
-
-
 

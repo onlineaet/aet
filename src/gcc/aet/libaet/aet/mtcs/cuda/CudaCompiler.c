@@ -52,7 +52,7 @@
         char *log = (char*)malloc(lsize);                         \
           result = nvJitLinkGetErrorLog(h, log);                        \
           if (result == NVJITLINK_SUCCESS) {                            \
-             printf("error: %s failed with error xxx %s\n", #x, log);       \
+            printf("error: %s failed with error xxx %s\n", #x, log);       \
             free(log);                                                  \
           }                                                             \
       }                                                           \
@@ -104,7 +104,7 @@ impl$  CudaCompiler {
          char *code = ptxCodes->get(i);
          char name[255];
          sprintf(name,"ptx_%d",i);
-        // printf("ptx -- i:%d codes:\n%s\n\n",i,code);
+         //printf("ptx -- i:%d codes:\n%s\n\n",i,code);
          NVJITLINK_SAFE_CALL(handle, nvJitLinkAddData(handle, NVJITLINK_INPUT_PTX,(void *)code,strlen(code), name));
       }
 
@@ -140,10 +140,7 @@ impl$  CudaCompiler {
    AArray<char*> *getPtxCode(char *fileName){
       a_debug("获取文件的ptx汇编代码 :%s\n",fileName);
       ElfFile *elfFile=new$ ElfFile(fileName);
-      //printf("getPtxCode 00 -- fileName:%s\n",fileName);
-
       AArray<char*> *ret =elfFile->getCode("cuda");
-      //printf("getPtxCode 11 -- fileName:%s array:%p\n",fileName,ret);
       elfFile->unref();
       return ret;
    }
@@ -163,8 +160,5 @@ impl$  CudaCompiler {
    public$ char *getName(){
       return "cuda";
    }
-
 };
-
-
 

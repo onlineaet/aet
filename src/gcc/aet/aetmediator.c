@@ -83,20 +83,6 @@ void  aet_mediator_ast_end(AetMediator *self,nboolean haveMtcs,AetMediatorUser *
    }
 }
 
-tree  aet_mediator_get_parent_device_array_decl(AetMediator *self,char *sysName,AetMediatorUser *send)
-{
-   int i;
-   for(i=0;i<self->userCount;i++){
-      if(self->users[i]!=send){
-         tree  decl= self->users[i]->getParentDeviceArrayDecl(self->users[i],sysName);
-         if(decl)
-            return decl;
-      }
-   }
-   return NULL_TREE;
-}
-
-
 //根据 decl 获取 decl 对应的 id 局部变量提升到全局后，在mtcsparser中生成一个id号，以便汇编是降级为局部变量
 //decl 是主机的decl 存在 MtcsVarNode中。MtcsVarNode 存在 MtcsVar 的 varArray 中。
 int   aet_mediator_get_promote_decl_id(AetMediator *self,nuint64 hostDeclAddress,AetMediatorUser *send)
@@ -199,6 +185,33 @@ tree  aet_mediator_get_mii_function(AetMediator *self,tree micFndecl,AetMediator
         return self->users[i]->getMIIFunction(self->users[i],micFndecl);
    }
    return NULL;
+}
+
+int  aet_mediator_get_decl_info(AetMediator *self,tree decl,
+      nboolean *isDevice,nboolean *isInitMethod,AetMediatorUser *send)
+{
+   int i;
+   for(i=0;i<self->userCount;i++){
+      if(self->users[i]!=send){
+         int  ret= self->users[i]->getDeclInfo(self->users[i],decl,isDevice,isInitMethod);
+         return ret;
+      }
+   }
+   return -1;
+}
+
+//是不是主机的人工加入的cleanup
+int  aet_mediator_is_artificial_cleanup(AetMediator *self,tree call,tree parm,
+      tree *unref,tree *var,AetMediatorUser *send)
+{
+   int i;
+   for(i=0;i<self->userCount;i++){
+      if(self->users[i]!=send){
+         int  ret= self->users[i]->isArtificialCleanup(self->users[i],call,parm,unref,var);
+         return ret;
+      }
+   }
+   return -1;
 }
 
 /**

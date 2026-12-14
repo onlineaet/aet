@@ -884,8 +884,6 @@ static rtx expandBuiltinFn_cb(MtcsBuiltins *mtcsBuiltins,tree exp, rtx target, r
    return NULL;
 }
 
-
-
 static rtx expandInternalFn_cb(MtcsBuiltins *mtcsBuiltins,tree exp, rtx target, rtx subtarget, machine_mode mode, int ignore)
 {
    MtcsPtxBuiltins *self = (MtcsPtxBuiltins *)mtcsBuiltins;

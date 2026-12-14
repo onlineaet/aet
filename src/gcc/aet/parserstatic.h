@@ -53,7 +53,7 @@ tree     parser_static_create_temp_tree(ParserStatic *self,location_t loc,ClassN
 tree     parser_static_modify_or_init_func_pointer(ParserStatic *self,location_t loc,tree lhs,tree rhs);
 //在所有静态符号中找出与id相同的标识符
 nboolean parser_static_find_identifier(ParserStatic *self,tree id);
-void     parser_static_compile(ParserStatic *self,char *sysName,ClassPermissionType permission,nboolean isFinal);
+void     parser_static_declaration(ParserStatic *self,char *sysName,ClassPermissionType permission,nboolean isFinal);
 /**
  * 编历 struct c_declarator *declarator 在数组的维度
  * 如果是变量，看是否有初始值，如果有并且是常数，替换

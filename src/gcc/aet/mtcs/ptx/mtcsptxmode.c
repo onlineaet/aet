@@ -352,7 +352,7 @@ bool mtcs_ptx_mode_libgcc_floating_mode_supported_p(MtcsPtxMode *self,scalar_mod
 //原型 const char *nvptx_ptx_type_from_mode (machine_mode mode, bool promote) nvptx-protols.h
 const char  *getType_cb(MtcsMode *mtcsMode,mtcs_mode mode, bool promote)
 {
-   n_debug("mtcsptxmode.c-----nvptx.cc -----2-- nvptx_ptx_type_from_mode (MtcsPtx *self,mtcs_mode mode, bool promote) mode:%d \n",mode);
+   n_debug("mtcsptxmode.c-----nvptx.cc -----2-- nvptx_ptx_type_from_mode mode:%d promote:%d %d\n",mode,promote,PTX_SFmode);
    switch (mode){
       case PTX_BLKmode:
          return ".b8";

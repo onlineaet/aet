@@ -931,7 +931,6 @@ int mtcs_recog_asm_operand_ok (MtcsRecog *self,rtx op, const char *constraint, c
          default:
             cn =mtcs_preds_lookup_constraint/*!lookup_constraint*/(mtcsPreds,constraint);
             rtx mem = NULL;
-            fprintf(stderr,"mtcsrecog.c mtcs_recog_asm_operand_ok cn:%d cn:%c\n",cn,cn);
             switch (mtcs_preds_get_constraint_type/*!get_constraint_type*/(mtcsPreds,cn)){
                case CT_REGISTER:
                   if (!result

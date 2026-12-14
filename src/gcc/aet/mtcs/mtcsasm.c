@@ -1123,8 +1123,7 @@ static unsigned HOST_WIDE_INT output_constant (MtcsAsm *self,tree exp,
     case VECTOR_TYPE:
       switch (TREE_CODE (exp)){
             case CONSTRUCTOR:
-               n_debug("mtcsasm.c output_constant 变量是数组或向量并初始化 size:%d align:%d reverse:%d\n",size,align,reverse);
-              aet_print_tree(exp);
+              n_debug("mtcsasm.c output_constant 变量是数组或向量并初始化 size:%d align:%d reverse:%d\n",size,align,reverse);
               return output_constructor(self,exp, size, align, reverse, NULL);
             case STRING_CST:
 
@@ -4829,7 +4828,8 @@ void mtcs_asm_create_asm_var(MtcsAsm *self)
    data[rd]='\0';
    //生成的变量名像这样 mtcs_asm_code_cuda_6_5_2962277223
    char *varNameStr = mtcs_tool_create_asm_varname(name,isa,version,in_fnames[0]);
-   n_debug("mtcsasm.c mtcs_asm_create_asm_var 汇编代码赋值给变量 源代码:\n %s\n 文件名:%s\n 变量名:%s\n",data,in_fnames[0],varNameStr);
+   n_debug("mtcsasm.c mtcs_asm_create_asm_var 汇编代码赋值给变量 源代码:\n %s\n 文件名:%s\n 变量名:%s\n",
+         data,in_fnames[0],varNameStr);
    tree type=build_pointer_type(char_type_node);
    tree string = build_string (strlen (data), data);
    size_t length=strlen(data);

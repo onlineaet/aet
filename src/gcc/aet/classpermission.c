@@ -105,7 +105,7 @@ ClassPermissionType class_permission_get_permission_type(ClassPermission *self,c
 
 void  class_permission_reset(ClassPermission *self)
 {
-	self->permission=CLASS_PERMISSION_DEFAULT;
+	self->permission = CLASS_PERMISSION_DEFAULT;
 	self->loc=0;
 }
 
@@ -126,40 +126,6 @@ static nboolean isFieldFunc(ClassPermission *self,tree field)
 		return FALSE;
     return TRUE;
 }
-
-nboolean class_permission_set_field(ClassPermission *self,tree decls,ClassName *className)
-{
-	nboolean ok=FALSE;
-	nboolean is=isFieldFunc(self,decls);
-	if(!is){
-		var_mgr_set_permission(var_mgr_get(),className,
-				decls,self->permission==CLASS_PERMISSION_DEFAULT?CLASS_PERMISSION_PROTECTED:self->permission);
-	}else{
-		ClassInfo *classInfo=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
-		ClassType classType=classInfo->type;
-	   if(classType==CLASS_TYPE_INTERFACE && self->permission!=CLASS_PERMISSION_PUBLIC && self->permission!=CLASS_PERMISSION_DEFAULT){
-		  error_at(self->loc,"接口%qs的方法只能用public修饰。默认是public。",className->userName);
-		  goto out;
-	   }
-	   char *id=IDENTIFIER_POINTER(DECL_NAME(decls));
-	   ClassFunc *entity=func_mgr_get_entity(func_mgr_get(), className,id);
-	   if(entity==NULL){
-		   error_at(self->loc,"在类:%qs，找不到mangle函数名。",className->userName);
-		  goto out;
-	   }
-	   if(classType==CLASS_TYPE_INTERFACE){
-		   entity->permission=CLASS_PERMISSION_PUBLIC;
-	   }else{
-	       entity->permission=self->permission;
-	       entity->permission=self->permission==CLASS_PERMISSION_DEFAULT?CLASS_PERMISSION_PROTECTED:self->permission;
-	   }
-	   ok=TRUE;
-    }
-out:
-    class_permission_reset(self);
-	return ok;
-}
-
 
 static nboolean isPermissionStaticFinal(c_token *token)
 {
@@ -206,24 +172,24 @@ static nboolean equalType(int keyword,int keyword2)
 
 static int fillType(int keyword,FieldDecorate *dr)
 {
-    if(keyword==RID_STATIC){
-		dr->isStatic=TRUE;
-		return 1;
-	}else if(keyword==RID_AET_FINAL){
-		dr->isFinal=TRUE;
-		return 2;
-	}else{
-		ClassPermissionType per=CLASS_PERMISSION_PROTECTED;
-		if(keyword==RID_AET_PUBLIC){
-		   per=CLASS_PERMISSION_PUBLIC;
-		}else if(keyword==RID_AET_PROTECTED){
-		   per=CLASS_PERMISSION_PROTECTED;
-		}else if(keyword==RID_AET_PRIVATE){
-		   per=CLASS_PERMISSION_PRIVATE;
-		}
-		dr->permission=per;
-		return 0;
-	}
+   if(keyword==RID_STATIC){
+      dr->isStatic=TRUE;
+      return 1;
+   }else if(keyword==RID_AET_FINAL){
+      dr->isFinal=TRUE;
+      return 2;
+   }else{
+      ClassPermissionType per=CLASS_PERMISSION_PROTECTED;
+      if(keyword==RID_AET_PUBLIC){
+         per=CLASS_PERMISSION_PUBLIC;
+      }else if(keyword==RID_AET_PROTECTED){
+         per=CLASS_PERMISSION_PROTECTED;
+      }else if(keyword==RID_AET_PRIVATE){
+         per=CLASS_PERMISSION_PRIVATE;
+      }
+      dr->permission = per;
+      return 0;
+   }
 }
 
 static FieldDecorate createFieldDecorateSecond(int keyword,int keyword2,int classType,location_t loc)
@@ -279,17 +245,12 @@ FieldDecorate   class_permission_try_parser(ClassPermission *self,int classType)
    int second=-1;
    int three=-1;
    location_t loc=c_parser_peek_token (parser)->location;
-   aet_print_token(c_parser_peek_token (parser));
    if(isPermissionStaticFinal(c_parser_peek_token (parser))){
       first=c_parser_peek_token (parser)->keyword;
       c_parser_consume_token (parser);
-      aet_print_token(c_parser_peek_token (parser));
-
       if(isPermissionStaticFinal(c_parser_peek_token (parser))){
          second=c_parser_peek_token (parser)->keyword;
          c_parser_consume_token (parser);
-         aet_print_token(c_parser_peek_token (parser));
-
          if(isPermissionStaticFinal(c_parser_peek_token (parser))){
             three=c_parser_peek_token (parser)->keyword;
             c_parser_consume_token (parser);
@@ -334,47 +295,46 @@ void  class_permission_set_decorate(ClassPermission *self,FieldDecorate *dr)
  */
 FieldDecorate class_permission_get_decorate_by_class(ClassPermission *self,char *sysClassName,ClassType classType)
 {
-    FieldDecorate dr={CLASS_PERMISSION_PUBLIC,FALSE,FALSE};
-    ClassName *className=class_mgr_get_class_name_by_sys(class_mgr_get(),sysClassName);
-    if(classType==CLASS_TYPE_NORMAL || classType==CLASS_TYPE_ABSTRACT_CLASS){
-	   if(!inHFile(self)){ //在.c文件中 可以用任何修饰 public protected private
-		  if(!self->running){
-             //说明没有public final static 修饰
-			  return dr;
-		  }else{
-			  if(self->currentDecorate.isStatic){
-				  error_at(self->loc,"在c文件中，类%qs不能用static修饰。",className->userName);
-			  }
-			  return self->currentDecorate;
-		  }
-	   }else{
-		  if(!self->running){
-		      //说明没有public final static 修饰
-		 	  return dr;
-		  }else{
-		      if(self->currentDecorate.permission!=CLASS_PERMISSION_PUBLIC){
-				 error_at(self->loc,"在.h文件中，类%qs只能用public$修饰。",className->userName);
-			  }
-			  if(self->currentDecorate.isStatic){
-				  error_at(self->loc,"类%qs不能用static修饰。",className->userName);
-			  }
-			  return self->currentDecorate;
-		  }
-	   }
+   FieldDecorate dr={CLASS_PERMISSION_PUBLIC,FALSE,FALSE};
+   ClassName *className=class_mgr_get_class_name_by_sys(class_mgr_get(),sysClassName);
+   if(classType==CLASS_TYPE_NORMAL || classType==CLASS_TYPE_ABSTRACT_CLASS){
+      if(!inHFile(self)){ //在.c文件中 可以用任何修饰 public protected private
+         if(!self->running){
+            //说明没有public final static 修饰
+            return dr;
+         }else{
+            if(self->currentDecorate.isStatic){
+               error_at(self->loc,"在c文件中，类%qs不能用static修饰。",className->userName);
+            }
+            return self->currentDecorate;
+         }
+      }else{
+         if(!self->running){
+            //说明没有public final static 修饰
+            return dr;
+         }else{
+            if(self->currentDecorate.permission!=CLASS_PERMISSION_PUBLIC){
+               error_at(self->loc,"在.h文件中，类%qs只能用public$修饰。",className->userName);
+            }
+            if(self->currentDecorate.isStatic){
+               error_at(self->loc,"类%qs不能用static修饰。",className->userName);
+            }
+            return self->currentDecorate;
+         }
+      }
    }else{
-
-		   if(!self->running){
-		   	  //说明没有public final static 修饰
-		   	  return dr;
-		   }else{
-			   if(self->currentDecorate.permission!=CLASS_PERMISSION_PUBLIC){
-			 	   error_at(self->loc,"接口%qs只能用public$修饰。",className->userName);
-			   }
-			   if(self->currentDecorate.isStatic || self->currentDecorate.isFinal){
-			  	   error_at(self->loc,"接口%qs不能用static或final修饰。",className->userName);
-			   }
-			   return self->currentDecorate;
-		   }
+      if(!self->running){
+         //说明没有public final static 修饰
+         return dr;
+      }else{
+         if(self->currentDecorate.permission!=CLASS_PERMISSION_PUBLIC){
+            error_at(self->loc,"接口%qs只能用public$修饰。",className->userName);
+         }
+         if(self->currentDecorate.isStatic || self->currentDecorate.isFinal){
+            error_at(self->loc,"接口%qs不能用static或final修饰。",className->userName);
+         }
+         return self->currentDecorate;
+      }
    }
 }
 
@@ -382,33 +342,6 @@ void class_permission_stop(ClassPermission *self)
 {
 	self->running=FALSE;
 }
-
-/**
- * 找父类中相同的方法是不是设定了final
- * 如果是，报错。
- */
-//static nboolean findParentFinalField(ClassPermission *self,ClassName *className,ClassFunc *dest)
-//{
-//	ClassInfo *classInfo=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
-//	if(classInfo->parentName.sysName){
-//		NPtrArray  *funcs=func_mgr_get_funcs(func_mgr_get(), &classInfo->parentName);
-//		if(funcs!=NULL){
-//			int i;
-//			for(i=0;i<funcs->len;i++){
-//				ClassFunc *item=(ClassFunc *)n_ptr_array_index(funcs,i);
-//				if(strcmp(item->rawMangleName,dest->rawMangleName)==0){
-//					if(class_func_is_final(item)){
-//						  error_at(self->loc,"类%qs的父类%qs已经声明方法%qs为final$,子类不能继承。",
-//								  className->userName,classInfo->parentName.userName,item->orgiName);
-//						  return FALSE;
-//					}
-//				}
-//			}
-//		}
-//		return findParentFinalField(self,&classInfo->parentName,dest);
-//	}
-//	return TRUE;
-//}
 
 /**
  * 检查父类与dest相同的方法权限，如果dest的权限比父类低报锚。
@@ -427,7 +360,7 @@ static nboolean checkParentFieldPermission(ClassPermission *self,location_t loc,
                int b = dest->permission==CLASS_PERMISSION_DEFAULT?CLASS_PERMISSION_PROTECTED:dest->permission;
                if(b>a){
                   error_at(loc,"类%qs的方法%qs不能比父类%qs的方法可见性低。",
-                                           className->userName,item->orgiName,classInfo->parentName.userName);
+                               className->userName,item->orgiName,classInfo->parentName.userName);
                   return FALSE;
                }
             }
@@ -471,9 +404,9 @@ void class_permission_set_field_decorate(ClassPermission *self,tree decls,ClassN
          return;
       }
       if(classType==CLASS_TYPE_INTERFACE){
-         entity->permission=CLASS_PERMISSION_PUBLIC;
+         entity->permission = CLASS_PERMISSION_PUBLIC;
       }else{
-         entity->permission=dr->permission;
+         entity->permission = dr->permission;
       }
       if(class_func_is_abstract(entity) && dr->isFinal){
          error_at(self->loc,"类:%qs中的抽象方法:%qs不能用final$修饰。",className->userName,entity->orgiName);

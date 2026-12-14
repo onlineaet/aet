@@ -22,17 +22,17 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #ifndef __GCC_AET_MICRO_H__
 #define __GCC_AET_MICRO_H__
 
-#define AET_MAX_TOKEN                       30
+#define AET_MAX_TOKEN                      30
 #define AET_ROOT_OBJECT                    "AObject"
 #define AET_ROOT_CLASS                     "AClass"
 
-#define AET_MAX_INTERFACE                   5 //一个类同时只能实现5个接口
+#define AET_MAX_INTERFACE                  5 //一个类同时只能实现5个接口
 //为每个类生成一个全局方法 com.aet.类名_init_object_类名的hash值
-#define AET_INIT_GLOBAL_METHOD_STRING      "init_object"
 #define AET_INNER_ARRAY_VARIABLE_NAME      "innerArrayRef0302"
 
 #define AET_GENERIC_ARRAY                  "_generic_1234_array" //类中的泛型模型数组变量名
-#define AET_GENERIC_BLOCK_ARRAY_VAR_NAME  "_gen_blocks_array_897" //类中的泛型块函数指针数组变量名 void *_gen_blocks_array_897[xx];
+ //类中的泛型块函数指针数组变量名 void *_gen_blocks_array_897[xx];
+#define AET_GENERIC_BLOCK_ARRAY_VAR_NAME   "_gen_blocks_array_897"
 #define AET_MAX_GENERIC_BLOCKS             30  //类中最大块数
 
 #define AET_GET_GENERIC_INFO_FUNC_NAME     "generic_info$" //该方法定义在aobject.h头文件中
@@ -40,46 +40,33 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #define AET_GENERIC_FUNC_THREAD_BLOCK_ADDR "_gen_func_block_addr_128347" //泛型函数中块函数的地址 __thread _gen_func_block_add_128347
 //新加 11-20
 //填充泛型类中的泛型块变量地址 AET_GENERIC_BLOCK_ARRAY_VAR_NAME 在generic.c中定义
-#define AET_GENERIC_CLASS_FILL_ARRAY_ADDR   "aet_generic_class_fill_address"
+#define AET_GENERIC_CLASS_FILL_ARRAY_ADDR  "aet_generic_class_fill_address"
 //获取在泛型函数中的块函数地址 在generic.c中定义
-#define AET_GENERIC_FUNC_GET_ADDRESS        "aet_generic_func_get_address"
+#define AET_GENERIC_FUNC_GET_ADDRESS       "aet_generic_func_get_address"
 //获取带泛型块函数的真实地址
-#define AET_GENERIC_FUNC_WITH_GB_ADDRESS     "aet_geneirc_get_func_with_gb_address"
-#define AET_GENERIC_BLOCK_FWGB_FILE_LIST     "aet_generic_block_fwgb_file_list.o"
+#define AET_GENERIC_FUNC_WITH_GB_ADDRESS   "aet_geneirc_get_func_with_gb_address"
+#define AET_GENERIC_BLOCK_FWGB_FILE_LIST   "aet_generic_block_fwgb_file_list.o"
+//二次编译的supercall文件名列表
+#define AET_SUPER_CALL_FILE_LIST           "aet_super_call_file_list.o"
 
 //2025-11-03 新加
-#define GENERIC_BLOCK_FILE_NAME             "_block_func_" //泛型块函数输出文件名
+#define GENERIC_BLOCK_FILE_NAME            "_block_func_" //泛型块函数输出文件名
 //全局零数组变量名，在so文件中有属性weak,在可执行文件中是强类型
-#define GENERIC_ZERO_STORAGE                "_aet_generic_zero_storage"
+#define GENERIC_ZERO_STORAGE               "_aet_generic_zero_storage"
 
 //接口声明中的变量，由aet加入，变量指向实现该接口的类对象 IfaceCommonData123 定义在AObject.h中。
 #define IFACE_AT_CLASS                     "_atClass123"
-#define IFACE_IMPL_FILE_LIST_NAME          "aet_iface_compile_list.o"
-
-
-//super方法实现 在AObject.h中定义
-#define AET_SUPER_ADDRESS_ARRAY             "_superAddressArray" //用来保存类方法实现的地址
-#define AET_SUPER_FUNC_NAME_ARRAY           "_superFuncNameArray" //用来保存类方法实现的混淆函数名
-
-//第三版 super实现
-#define AET_SUPER_FUNC_ADDRESS_ARRAY        "_superFuncAddressArray"       //用来保存类方法实现的地址
-#define AET_SUPER_KERNEL_NAME_ARRAY         "_superKernelNameArray"        //用来保存类核方法实现的函数名
-#define AET_SUPER_DEVICE_ADDRESS_ARRAY      "_superDeviceAddressArray"      //用来保存类设备方法实现的地址
-
-#define AET_INIT_GLOBAL_SUPER_FUNC_NAME            "init_global_super_data_1"    //全局初始化本类的super数据函数名
-#define AET_INIT_INNER_SUPER_FUNC_NAME             "init_inner_super_data_2"      //内部初始化本类的super数据的函数名
 //定义类中获取AClass的静态函数名和AClass类的静态实例
-#define AET_GET_ACLASS_FUNC_NAME "get_class"
+#define AET_GET_ACLASS_FUNC_NAME           "get_class"
 
 //加入判断是不是MTCS_CLASS的变量
 //static char _IS_MTCS_CLASS
-#define AET_IS_MTCS_CLASS_VAR_NAME                 "_IS_MTCS_CLASS"
+#define AET_IS_MTCS_CLASS_VAR_NAME         "_IS_MTCS_CLASS"
 //实现在MtcsSystem.c中 复制__device__ 修饰的设备函数的地址
 #define AET_MTCS_COPY_DEVICE_FUNC_ADDRESS_FUNC_NAME "mtcs_copy_device_func_address"
-#define AET_MTCS_COPY_DEVICE_TO_SUPER_FUNC_NAME     "mtcs_copy_device_address_to_super"
 
 #define AET_MTCS_PLATFORM_TYPE_VAR_NAME             "mtcsPlatformType" //平台变量名 在AObject.h中声明
-#define AET_MTCS_DEVICE_FUNC_POINTERS_VAR_NAME      "deviceFuncPointers" //保存设备函数地址的变量名
+#define AET_MTCS_DEVICE_FUNC_POINTERS_VAR_NAME      "deviceFuncPointers" //设备函数地址的变量名
 #define AET_MTCS_LINK_FILE_LIST_NAME                "mtcs_file_list_name.o" //保存mtcslink的内容，aetcollect.c中需要
 
 
@@ -88,7 +75,6 @@ typedef enum{
    GOTO_GENERIC_BLOCK_FUNC_TEST_COMPILE_START =2, //把泛型块定义成内部函数编译
    GOTO_GENERIC_BLOCK_FUNC_TEST_COMPILE_END =3, //把泛型块定义成内部函数编译结束
    GOTO_STATIC_VAR_FUNC=10, //在类中的静态变量或函数
-   GOTO_IFACE_COMPILE=13, //检查类方法的实现 在临时文件中使用temp_func_track_45.c
    GOTO_MTCS_CREATE_OBJ=14,//创建MTCS对象时<<<cuda,1>>>生成mtcsPlatType树作为变量的初始值。
    GOTO_READY_COMPILE_GENERIC_BLOCK_FUNC=15,//在每个类实现完成时，通过makefileparm.c makefile_parm_insert_block_func_codes 调用。
    GOTO_ENTER_COMPILE_GENERIC_BLOCK_FUNC=16,//开始编译泛型块函数。
@@ -96,9 +82,11 @@ typedef enum{
    GOTO_COMPILE_TYPE = 18,//进入 temp_func_track_45.c
    GOTO_COMPILE_VAROF = 19,//解析varof$
    GOTO_ADD_CLEANUP = 20,//为返回new$ XXX(...)加入清理函数
+   GOTO_IFACE_IMPL = 21,//Iface.class的实现
+   GOTO_RESTORE_TOKEN = 22,//恢复tokens
+   GOTO_COMPLETE_CLASS_IMPL = 23,//完成类实现
 }AetGotoTag;
 
-#define LIB_GLOBAL_IFACE_VAR_NAME_PREFIX   "_global_aet_iface_A_$_"
 #define LIB_GLOBAL_GENERIC_VAR_NAME_PREFIX "_global_aet_generic_A_$_123_" //用来保存泛型对象和块函数。
 
 //11-08
@@ -112,11 +100,11 @@ typedef enum{
 #define AET_DYNAMIC_IFACE_TO_CLASS_FUNC_NAME "dynamic_iface_to_class"  //接口转类的动态实现函数，定义在AObject.h。
 
 typedef enum{
-   COMPILE_IFACE=1<<1,//文件引用了接口
-   COMPILE_BLOCK=1<<2,//类中有泛型块
-   COMPILE_NEW=1<<3, //新建泛型对象或调用泛型函数
-   COMPILE_MTCS_LINK=1<<4,//链接MTCS函数
-   COMPILE_IFACE_IMPL_CHECK=1<<5,//检查文件
+   COMPILE_SUPER_IMPL = 1<<1,//SUPER实现
+   COMPILE_BLOCK      = 1<<2,//类中有泛型块
+   COMPILE_NEW        = 1<<3, //新建泛型对象或调用泛型函数
+   COMPILE_MTCS_LINK  = 1<<4,//链接MTCS函数
+   COMPILE_IFACE_IMPL_CHECK = 1<<5,//检查文件
 }CompileType;
 
 typedef enum _FuncAndVarMsg
@@ -217,6 +205,90 @@ extern int enter_aet;//是否进入aet 定义在classparser中
 #define MTCS_INTRINSIC_IMPLEMENTS "mii"
 #define MTCS_INTRINSIC_FUNCTION_DECL "intrinsic_fndecl"
 #define MTCS_INTRINSIC_FUNCTION_IMPLEMENTS "intrinsic_fnimpl"
+
+#define FILE_SPERATOR_STRING ","
+#define OBJECT_INIT_METHOD "init_object"
+#define SECOND_COMPILE_OUTPUT_FILE "second.o"
+
+typedef struct _AetProgData
+{
+   char *cfile;
+   char *ofile;
+   int  useMtcs;
+   char *sysName[20];
+   int count;
+}AetProgData;
+
+
+static inline AetProgData *create_aet_prog(char *str)
+{
+    AetProgData *data;
+    char *saveptr = NULL;
+    char *token;
+
+    if (str == NULL)
+        return NULL;
+
+    data = (AetProgData *)xcalloc(1, sizeof(AetProgData));
+    if (data == NULL)
+        return NULL;
+
+    token = strtok_r(str, ",", &saveptr);
+    if (token == NULL)
+        goto error;
+    data->cfile = xstrdup(token);
+
+    token = strtok_r(NULL, ",", &saveptr);
+    if (token == NULL)
+        goto error;
+    data->ofile = xstrdup(token);
+
+    token = strtok_r(NULL, ",", &saveptr);
+    if (token == NULL)
+        goto error;
+    data->useMtcs = atoi(token);
+
+    while ((token = strtok_r(NULL, ",", &saveptr)) != NULL)
+    {
+        if (data->count >= 20)
+            goto error;
+        data->sysName[data->count] = xstrdup(token);
+        if (data->sysName[data->count] == NULL)
+            goto error;
+
+        data->count++;
+    }
+
+    if (data->cfile == NULL || data->ofile == NULL)
+        goto error;
+
+    return data;
+
+error:
+    free(data->cfile);
+    free(data->ofile);
+
+    for (int i = 0; i < data->count; i++)
+        free(data->sysName[i]);
+
+    free(data);
+    return NULL;
+}
+
+static inline void free_aet_prog(AetProgData *data)
+{
+   if(!data)
+      return;
+   if(data->cfile)
+      free(data->cfile);
+   if(data->ofile)
+       free(data->ofile);
+   int i;
+   for(i=0;i<data->count;i++)
+      free(data->sysName[i]);
+   free(data);
+}
+
 
 
 

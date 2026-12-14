@@ -526,7 +526,7 @@ static basic_block rtl_split_edge_cb (MtcsCfgState *self,edge edge_in)
   MtcsCfgContext *mtcsCfgContext=mtcs_target_get_cfg_context(mtcsTarget);
   MtcsCfg *mtcsCfg=mtcs_target_get_cfg(mtcsTarget);
   MtcsDfcore *mtcsDfcore=mtcs_target_get_dfcore(mtcsTarget);
-  n_debug("mtcscfgrtlstate.c rtl_split_edge_cb 00\n");
+
   basic_block bb, new_bb;
   rtx_insn *before;
   /* Abnormal edges cannot be split.  */

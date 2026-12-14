@@ -74,7 +74,7 @@ static enum insn_code rawOptabHandler_cb (MtcsOpinit *mtcsOpinit,unsigned scode)
 {
   MtcsPtxOpinit *self=(MtcsPtxOpinit *)mtcsOpinit;
   int i = ptx_lookup_optab/*!lookup_handler*/(scode);
-  n_debug("mtcsptxopinit.c rawOptabHandler_cb scode:%d i:%d %d\n",scode,i,mtcsOpinit->this_fn_optabs->pat_enable[i]);
+  //n_debug("mtcsptxopinit.c rawOptabHandler_cb scode:%d i:%d %d\n",scode,i,mtcsOpinit->this_fn_optabs->pat_enable[i]);
   return (i >= 0 && mtcsOpinit->this_fn_optabs->pat_enable[i] ? ptx_get_insn_code(i) : CODE_FOR_nothing);
 }
 

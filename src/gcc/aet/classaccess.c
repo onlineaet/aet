@@ -351,15 +351,15 @@ char *class_access_get_class_name(ClassAccess *self,tree exprValue)
   char *className=NULL;
   if(TREE_CODE(exprValue)==VAR_DECL || TREE_CODE(exprValue)==PARM_DECL){
 	  className=class_util_get_class_name(TREE_TYPE(exprValue));
-	  n_debug("classaccess.c exprValue 是变量或参数 %s className:%s",get_tree_code_name(TREE_CODE(exprValue)),className);
+	  //n_debug("classaccess.c exprValue 是变量或参数 %s className:%s",get_tree_code_name(TREE_CODE(exprValue)),className);
   }else if(TREE_CODE(exprValue)==NOP_EXPR){
 	  className=class_util_get_class_name(TREE_TYPE(exprValue));
 	  tree op=TREE_OPERAND (exprValue, 0);
-	  n_debug("classaccess.c exprValue 是NOP_EXPR %s className:%s",get_tree_code_name(TREE_CODE(op)),className);
+	  //n_debug("classaccess.c exprValue 是NOP_EXPR %s className:%s",get_tree_code_name(TREE_CODE(op)),className);
   }else if(TREE_CODE(exprValue)==NON_LVALUE_EXPR){
 	  className=class_util_get_class_name(TREE_TYPE(exprValue));
 	  tree op=TREE_OPERAND (exprValue, 0);
-	  n_debug("classaccess.c exprValue 是NON_LVALUE_EXPR %s className:%s",get_tree_code_name(TREE_CODE(op)),className);
+	  //n_debug("classaccess.c exprValue 是NON_LVALUE_EXPR %s className:%s",get_tree_code_name(TREE_CODE(op)),className);
   }else if(TREE_CODE(exprValue)==ADDR_EXPR){
 	  tree op=TREE_OPERAND (exprValue, 0);
 	  className=class_util_get_class_name(TREE_TYPE(op));
@@ -368,14 +368,14 @@ char *class_access_get_class_name(ClassAccess *self,tree exprValue)
 	  //表达式可能是self->obj或self->obj->obj1;要找的是最后一个obj
 	  tree op=TREE_OPERAND (exprValue, 1);
 	  className=class_util_get_class_name(TREE_TYPE(op));
-	  n_debug("classaccess.c exprValue 是引用 %s className:%s",get_tree_code_name(TREE_CODE(op)),className);
+	  //n_debug("classaccess.c exprValue 是引用 %s className:%s",get_tree_code_name(TREE_CODE(op)),className);
   }else if(TREE_CODE(exprValue)==CALL_EXPR){
-	  n_debug("classaccess.c exprValue 是CALL_EXPR %s className:%s",get_tree_code_name(TREE_CODE(exprValue)),className);
+	  //n_debug("classaccess.c exprValue 是CALL_EXPR %s className:%s",get_tree_code_name(TREE_CODE(exprValue)),className);
 	  return class_util_get_class_name(TREE_TYPE(exprValue));
   }else if(TREE_CODE(exprValue)==INDIRECT_REF){
       tree op=TREE_OPERAND (exprValue, 0);
       className=class_util_get_class_name(TREE_TYPE(op));
-      n_debug("classaccess.c exprValue 是INDIRECT_REF %s className:%s",get_tree_code_name(TREE_CODE(exprValue)),className);
+      //n_debug("classaccess.c exprValue 是INDIRECT_REF %s className:%s",get_tree_code_name(TREE_CODE(exprValue)),className);
   }else if(TREE_CODE(exprValue)==ARRAY_REF){
       className=class_util_get_class_name(TREE_TYPE(exprValue));
   }

@@ -830,7 +830,7 @@ static tree link_cb (tree *tp, int *walk_subtrees, void *data)
               if(!strcmp(funcName,item->newFuncName) && funcDecl==item->funcDecl){
                   tree newCallExpr;
                   if(dp->selectFunc->sucessed==0){
-                      n_warning("找不到类函数，还是用外部函数实现call funcName：%s",funcName);
+                     // n_warning("找不到类函数，还是用外部函数实现call funcName：%s",funcName);
                       //test_print_exprlist(item->exprList);
                        newCallExpr = c_build_function_call_vec (item->loc, item->arg_loc, dp->replace, item->exprList, item->origtypes);
                   }else{
@@ -903,7 +903,8 @@ static void link(ImplicitlyCall *self ,ImplicitlyData *item)
    else
       ret=selecImplicitly(self,item,&selectFunc);
    if(aet_utils_valid_tree(ret)){
-      n_debug("implicitlycall.c link 11 找到了函数定义 %s 是不是核函数:%d\n",item->origFuncName,class_func_is_kernel(selectFunc.classFunc));
+      n_debug("implicitlycall.c link 11 找到了函数定义 %s 是不是核函数:%d\n",
+            item->origFuncName,class_func_is_kernel(selectFunc.classFunc));
       //替换隐藏核数不能在walk_tree中进行，见bug 074
       if(class_func_is_kernel(selectFunc.classFunc)){
          tree replace = mtcs_lanuch_replace_call_implicitly(mtcs_parser_get()->mtcsLanuch,

@@ -40,5 +40,6 @@ struct _GenericCode
 
 GenericCode *generic_code_get();
 void generic_code_create_block_codes(GenericCode *self,char *objectRootPath);
+int  generic_code_get_seond_compile_file (char *objectRootPath,char **ret);
 
 #endif

@@ -1821,8 +1821,10 @@ static void set_rtl (MtcsExpand *self,tree t, rtx x)
 
       tree next = skip ? cur : leader_merge (cur, SSAVAR (t) ? SSAVAR (t) : t);
       if (cur != next){
-         //n_debug("mtcsexpand.c set_rtl 88 t:%p MEM_P (x):%d \n",t,MEM_P (x));
-
+          n_debug("mtcsexpand.c set_rtl 88 t:%p MEM_P (x):%d \n",t,MEM_P (x));
+          aet_print_tree(next);
+          if(next && TREE_CODE (next) == SSA_NAME)
+             aet_print_tree(TREE_TYPE (next));
           if (MEM_P (x))
               mtcs_rtl_set_mem_attributes/*!set_mem_attributes*/(mtcsRTL,x,
                       next && TREE_CODE (next) == SSA_NAME ? TREE_TYPE (next): next, true);
@@ -2143,46 +2145,29 @@ static rtx_insn *expand_used_vars (MtcsExpand *self,bitmap forced_stack_vars)
 
   bool gen_stack_protect_signal = false;
   n_debug("mtcsexpand.c expand_used_vars 00 outer_block:%p\n",outer_block);
-  aet_print_tree(outer_block);
   tree rx= BLOCK_VARS (outer_block);
-  aet_print_tree(rx);
-  testprint(cfun);
-
   /* Compute the phase of the stack frame for this function.  */
   {
     int align =mtcs_func_get_preferred_stack_boundary/*!PREFERRED_STACK_BOUNDARY*/(mtcsFunc) / BITS_PER_UNIT;
     int off = mtcsTarget->starting_frame_offset/*targetm.starting_frame_offset*/ (mtcsTarget) % align;
     self->frame_phase = off ? align - off : 0;
   }
-  n_debug("mtcsexpand.c expand_used_vars 11\n");
-  testprint(cfun);
-
   /* Set TREE_USED on all variables in the local_decls.  */
   FOR_EACH_LOCAL_DECL (cfun, i, var)
     TREE_USED (var) = 1;
 
-  n_debug("mtcsexpand.c expand_used_vars 11--\n");
-  testprint(cfun);
   /* Clear TREE_USED on all variables associated with a block scope.  */
   clear_tree_used (DECL_INITIAL (current_function_decl));
-  n_debug("mtcsexpand.c expand_used_vars 11aa--\n");
-  testprint(cfun);
   init_vars_expansion (self);
-  n_debug("mtcsexpand.c expand_used_vars 11bb--\n");
-  testprint(cfun);
   if (mtcsTarget->use_pseudo_pic_reg/*targetm.use_pseudo_pic_reg ptx 返回 false*/ (mtcsTarget))
     mtcsRTL->x_pic_offset_table_rtx/*pic_offset_table_rtx*/ = mtcs_emit_gen_reg_rtx/*!gen_reg_rtx*/(mtcsEmit,
             mtcs_mode_get_Pmode(mtcsMode));
-  n_debug("mtcsexpand.c expand_used_vars 22\n");
-  testprint(cfun);
 
   for (i = 0; i < SA.map->num_partitions; i++){
       if (bitmap_bit_p (SA.partitions_for_parm_default_defs, i))
           continue;
       tree var = partition_to_var (SA.map, i);
       n_debug("mtcsexpand.c expand_used_vars 22aa var:%p %p\n",var,SSA_NAME_VAR(var));
-      aet_print_tree(var);
-      aet_print_tree(SSA_NAME_VAR(var));
       gcc_assert (!virtual_operand_p (var));
       expand_one_ssa_partition (self,var);
   }
@@ -2263,21 +2248,15 @@ static rtx_insn *expand_used_vars (MtcsExpand *self,bitmap forced_stack_vars)
   if (!vec_safe_is_empty (cfun->local_decls))
     cfun->local_decls->block_remove (0, len);
 
-  n_debug("mtcsexpand.c expand_used_vars 33dd\n");
-
   /* At this point, all variables within the block tree with TREE_USED
      set are actually used by the optimized function.  Lay them out.  */
   expand_used_vars_for_block (self,outer_block, true, forced_stack_vars);
-  n_debug("mtcsexpand.c expand_used_vars 33ee\n");
 
   tree attribs = DECL_ATTRIBUTES (current_function_decl);
   if (self->stack_vars_num > 0){
      n_debug("mtcsexpand.c expand_used_vars 33ff stack_vars_num:%d\n",self->stack_vars_num);
-
       bool has_addressable_vars = false;
-
       add_scope_conflicts (self);
-
       /* If stack protection is enabled, we don't share space between
      vulnerable data and non-vulnerable data.  */
       if (flag_stack_protect != 0

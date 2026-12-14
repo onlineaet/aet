@@ -101,9 +101,6 @@ static nboolean initHeapFieldObject(NewField *self,tree var)
    }
    char *varSysClassName=class_util_get_class_name(TREE_TYPE(field));
    char *ctorSysClassName=IDENTIFIER_POINTER(ctorSysClassNameTree);
-   if(strcmp(varSysClassName,ctorSysClassName)){
-      n_warning("变量的类型与new$的类型不一样。%s %s",varSysClassName,ctorSysClassName);
-   }
    ClassName *className=class_mgr_clone_class_name(class_mgr_get(),ctorSysClassName);
    new_strategy_add_new((NewStrategy*)self,className,declName);
    char *tempVarName=class_util_create_new_object_temp_var_name(className->sysName,CREATE_OBJECT_METHOD_FIELD_HEAP);
@@ -123,7 +120,7 @@ static nboolean initHeapFieldObject(NewField *self,tree var)
    NString *codes=n_string_new("");
    n_string_append(codes,"=");
    new_strategy_new_object((NewStrategy *)self,tempVarName,genericDefine,
-         className,ctorStr,codes,TRUE,mtcsPlatType,TRUE);
+         className,ctorStr,codes,TRUE,mtcsPlatType,TRUE,ctorLoc);
    aet_utils_add_token_with_location(parse_in,codes->str,codes->len,ctorLoc);
    n_debug("initHeapFieldObject 11 源代码:\n%s\n",codes->str);
    n_string_free(codes,FALSE);
@@ -150,9 +147,6 @@ nboolean new_field_modify_object(NewField *self,tree var)
 		tree ctorSysClassNameTree=c_aet_get_ctor_sys_class_name(field);
 		char *ctorSysClassName=IDENTIFIER_POINTER(ctorSysClassNameTree);
 		char *varSysClassName=class_util_get_class_name(TREE_TYPE(field));
-		if(strcmp(varSysClassName,ctorSysClassName)){
-			n_warning("new_field_modify_object 变量的类型与new$的类型不一样。%s %s",varSysClassName,ctorSysClassName);
-		}
 		ClassName *className=class_mgr_clone_class_name(class_mgr_get(),ctorSysClassName);
 		char *tempVarName=class_util_create_new_object_temp_var_name(className->sysName,
 		      CREATE_OBJECT_METHOD_FIELD_STACK);

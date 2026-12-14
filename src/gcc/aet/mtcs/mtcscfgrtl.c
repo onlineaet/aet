@@ -145,7 +145,7 @@ void mtcs_cfg_rtl_delete_insn (MtcsCfgRtl *self,rtx_insn *insn)
           const char *name = LABEL_NAME (insn);
           basic_block bb = BLOCK_FOR_INSN (insn);
           rtx_insn *bb_note = NEXT_INSN (insn);
-          n_debug("mtcscfgrtl.c delete_insn 00 %p bb:%p name:%s\n",insn,bb,name);
+          //n_debug("mtcscfgrtl.c delete_insn 00 %p bb:%p name:%s\n",insn,bb,name);
 
           really_delete = false;
           PUT_CODE (insn, NOTE);
@@ -168,12 +168,10 @@ void mtcs_cfg_rtl_delete_insn (MtcsCfgRtl *self,rtx_insn *insn)
   if (really_delete){
       /* If this insn has already been deleted, something is very wrong.  */
       gcc_assert (!insn->deleted ());
-      n_debug("mtcscfgrtl.c delete_insn 11 %p bb:%p,INSN_P (insn):%d\n",insn,BLOCK_FOR_INSN (insn),INSN_P (insn));
+      //n_debug("mtcscfgrtl.c delete_insn 11 %p bb:%p,INSN_P (insn):%d\n",insn,BLOCK_FOR_INSN (insn),INSN_P (insn));
 
       if (INSN_P (insn))
          mtcs_dfscan_df_insn_delete/*!df_insn_delete*/(mtcsDfscan,insn);
-      n_debug("mtcscfgrtl.c delete_insn 22 %p bb:%p\n",insn,BLOCK_FOR_INSN (insn));
-      mtcs_print_rtl_single(stderr,insn);
       mtcs_emit_remove_insn/*!remove_insn*/(mtcsEmit,insn);
       insn->set_deleted ();
   }

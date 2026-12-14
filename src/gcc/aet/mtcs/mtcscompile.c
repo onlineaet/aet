@@ -423,6 +423,7 @@ static void doCompile(MtcsCompile *self)
        // copySymtab(self,mtcsTarget->symtab);
         // 原型 init_final (main_input_filename);
         mtcs_final_init_final(mtcsFinal,main_input_filename);
+        mtcs_clones_inline(mtcsClones);
        // coverage_init (aux_base_name);
         mtcs_port_port(mtcsPort);
         MtcsRTL  *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
@@ -696,6 +697,8 @@ void mtcs_compile_compile(MtcsCompile *self)
       MtcsOptions *mtcsOptions=mtcs_target_get_options(mtcsTarget);
       MtcsAsm *mtcsAsm=mtcs_target_get_asm(mtcsTarget);
       MtcsTree *mtcsTree=mtcs_target_get_tree(mtcsTarget);
+      MtcsExpand *mtcsExpand=mtcs_target_get_expand(mtcsTarget);
+
       MtcsOpts *mtcsOpts=mtcs_target_get_opts(mtcsTarget);
       MtcsOptionsItem *mtcsOptionsItem=mtcsOptions->global_options;
       mtcsOptions->mtcsBackupRestore.backup(&mtcsOptions->mtcsBackupRestore);//备份主机的选项
@@ -1166,7 +1169,6 @@ static nboolean collectFunc(MtcsCompile *self,struct function *fun)
 {
    tree decl = fun->decl;
    MtcsFuncType mtcsType = mtcs_info_get_func_type(decl);
-
    if(mtcsType==MTCS_FUNC_NOT)
       return FALSE;
 
@@ -1186,8 +1188,11 @@ static nboolean collectFunc(MtcsCompile *self,struct function *fun)
             if(mtcs_info_is_intrinsic_function_impl(cnode->decl)){
                char *target = mtcs_info_get_intrinsic_target(cnode->decl);
                char *isa = mtcs_info_get_intrinsic_isa(cnode->decl);
+               if(isa==NULL){
+                  isa = mtcs_target_get_isa_string(mtcsTarget);
+               }
                nboolean support = mtcs_target_is_support(mtcsTarget,target,isa);
-               printf("这是一个intrinsic impl实现函数 %s %s support:%d\n",target,isa,support);
+               n_debug("这是一个intrinsic impl实现函数 %s %s support:%d\n",target,isa,support);
                if(!support){
                   const char *target = mtcs_target_get_platform_name(mtcsTarget);
                   const char *version = mtcs_target_get_version_string(mtcsTarget);

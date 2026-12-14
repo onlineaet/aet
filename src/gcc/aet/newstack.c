@@ -77,41 +77,37 @@ static nboolean isUnpointerClass(tree var)
    return TRUE;
 }
 
-static void createInitCodes(NewStack *self,tree var,ClassName *className,NString *codes)
-{
-   new_strategy_new_object_from_stack((NewStrategy *)self,var,className,codes);
-}
-
 static void setInitGlobalVar(NewStack *self,tree var,ClassName *className)
 {
    char *varName=IDENTIFIER_POINTER(DECL_NAME(var));
    struct timeval tv;
-    gettimeofday (&tv, NULL);
+   gettimeofday (&tv, NULL);
    long local_tick = (unsigned) tv.tv_sec * 1000 + tv.tv_usec / 1000;
    long randNumber=local_tick+rand ();
    char ctorName[255];
    sprintf(ctorName,"%s_%s_%ld",className->sysName,varName,randNumber);
    NString *codes=n_string_new("");
    if(!current_function_decl){
-     n_string_append_printf(codes,"static __attribute__((destructor)) void %s_dctor()\n",ctorName);
-     n_string_append(codes,"{\n");
-     n_string_append_printf(codes,"(&%s)->unref();\n",varName);
-     n_string_append(codes,"}\n");
-     n_string_append_printf(codes,"static __attribute__((constructor)) void %s_ctor()\n",ctorName);
-     n_string_append(codes,"{\n");
-      createInitCodes(self,var,className,codes);
+      n_string_append_printf(codes,"static __attribute__((destructor)) void %s_dctor()\n",ctorName);
+      n_string_append(codes,"{\n");
+      n_string_append_printf(codes,"(&%s)->unref();\n",varName);
+      n_string_append(codes,"}\n");
+      n_string_append_printf(codes,"static __attribute__((constructor)) void %s_ctor()\n",ctorName);
+      n_string_append(codes,"{\n");
+      new_strategy_new_object_from_stack((NewStrategy *)self,var,className,codes);
       //不能加因为_cpp_pop_buffer 会把最后一个}省略了 n_string_append(codes,"}\n");//结否constructor函数
    }else{
-       n_string_append(codes,"{\n");
-       createInitCodes(self,var,className,codes);
+      n_string_append(codes,"{\n");
+      new_strategy_new_object_from_stack((NewStrategy *)self,var,className,codes);
    }
-    n_string_append(codes,"}\n");
-    location_t ctorLoc= c_aet_get_ctor_location(var);
-    if(ctorLoc==0){
-           error_at(input_location,"newstatck.c中的setInitGlobalVar 不应该出现的错误，构造函数的位置是零，报告此错误。");
-           return ;
-    }
-    aet_utils_add_token_with_location(parse_in,codes->str,codes->len,ctorLoc);
+   n_string_append(codes,"}\n");
+   location_t ctorLoc= c_aet_get_ctor_location(var);
+   if(ctorLoc==0){
+      error_at(input_location,"newstatck.c中的setInitGlobalVar 不应该出现的错误，构造函数的位置是零，报告此错误。");
+      n_string_free(codes,TRUE);
+      return ;
+   }
+   aet_utils_add_token_with_location(parse_in,codes->str,codes->len,ctorLoc);
    n_debug("setInitGlobalVar 源代码:\n%s\n",codes->str);
    n_string_free(codes,FALSE);
 }
@@ -123,7 +119,7 @@ static void setInitLocalStaticVar(NewStack *self,tree var,ClassName *className)
    n_string_append(codes,"if(");
    n_string_append_printf(codes,"((%s *)(&%s))",AET_ROOT_OBJECT,varName);
    n_string_append(codes,"->refCount<=0){\n");
-   createInitCodes(self,var,className,codes);
+   new_strategy_new_object_from_stack((NewStrategy *)self,var,className,codes);
    n_string_append(codes,"}\n");
    aet_utils_add_token_free(parse_in,codes->str,codes->len);
    n_debug("setInitLocalStaticVar 源代码:\n%s\n",codes->str);
@@ -135,7 +131,7 @@ static void setInitLocalVar(NewStack *self,tree var,ClassName *className)
    char *varName=IDENTIFIER_POINTER(DECL_NAME(var));
    NString *codes=n_string_sized_new(512);
    n_string_append(codes,"{\n");
-   createInitCodes(self,var,className,codes);
+   new_strategy_new_object_from_stack((NewStrategy *)self,var,className,codes);
    n_string_append(codes,"}\n");
    location_t ctorLoc= c_aet_get_ctor_location(var);
    if(ctorLoc==0){
@@ -159,13 +155,17 @@ static void setVarProperties(NewStack *self,NewObjectType varType)
  */
 static void addCleanup(NewStack *self,location_t loc,tree decl)
 {
+   tree ceanupExpr;
    /* 变量decl转成指针*/
    tree var = build_unary_op (loc, ADDR_EXPR, decl, false);
-   tree ceanupExpr = class_util_build_unref_call(loc, var);
+   if(!(((NewStrategy *)self)->parser->isAet && mtcs_info_get_func_type(current_function_decl)!=MTCS_FUNC_NOT))
+      ceanupExpr = class_util_build_unref_call(loc, var);
+   else
+      ceanupExpr = class_util_build_unref_call_for_device(loc, var);
+
    TREE_USED (decl) = 1;
    push_cleanup (decl, ceanupExpr, false);
 }
-
 
 static nboolean initObject(NewStack *self,tree var)
 {
@@ -179,7 +179,6 @@ static nboolean initObject(NewStack *self,tree var)
    tree scpe =DECL_CONTEXT(var);
    nboolean re=isUnpointerClass(var);
    //printf("new_stack_check 00 var is name:%s isExternal:%d isPublic:%d isStatic:%d isUnpointerClass:%d\n",declName,external,isPublic,isStatic,re);
-   //aet_print_token(c_parser_peek_token (parser));
    if(!re)
       return FALSE;
    int isFileStatic=0;
@@ -226,8 +225,8 @@ void  new_stack_finish(NewStack *self)
    char *varName=new_strategy_get_var_name((NewStrategy*)self);
    NewObjectType varType=new_strategy_get_var_type((NewStrategy*)self);
    if(((NewStrategy*)self)->nest==0){
-     n_warning("new_stack_finish 没有初始化变量 返回");
-    return ;
+      n_warning("new_stack_finish 没有初始化变量 返回");
+      return ;
    }
    new_strategy_recude_new((NewStrategy*)self);
 }
@@ -294,11 +293,11 @@ void new_stack_create_object_no_name(NewStack *self,ClassName *className,Generic
    n_string_append(codes,"({\n");
    char *varName=NO_NAME_VAR_NAME;
    n_string_append_printf(codes,"\t %s %s;\n",className->sysName,varName);
-   n_string_append_printf(codes,"%s %d\n",RID_AET_GOTO_STR,GOTO_ADD_CLEANUP);
-
-   //完成如 return new Abc();返回的是对象而不是指针。
+   //完成如 return new Abc();返回的是值而不是指针。
    new_strategy_new_object_from_stack_no_name((NewStrategy *)self,varName,
          genericDefine,ctorStr,className,codes,mtcsPlatType);
+   //指示加入cleanup
+   n_string_append_printf(codes,"%s %d %s\n",RID_AET_GOTO_STR,GOTO_ADD_CLEANUP,varName);
    n_string_append_printf(codes,"\t%s;\n",varName);
    n_string_append(codes,"})");
 
@@ -322,12 +321,13 @@ void new_stack_create_object_no_name(NewStack *self,ClassName *className,Generic
       return new$ TFirst();
    }
  */
-void new_statck_add_cleanup(NewStack *self)
+void new_statck_add_cleanup(NewStack *self,const char *varName)
 {
-   tree varDecl = lookup_name(get_identifier(NO_NAME_VAR_NAME));
+   tree varDecl = lookup_name(get_identifier(varName));
    gcc_assert(varDecl);
    addCleanup(self,input_location,varDecl);
 }
+
 
 NewStack *new_stack_new()
 {

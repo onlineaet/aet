@@ -168,7 +168,6 @@ static int createDefineToken(GenericParser *self,char *genDefineStr,c_token *rep
    int replaceCount=0;
    for(i=0;i<100;i++){
       c_token *token=c_parser_peek_token (parser);
-      aet_print_token(token);
       if(token->type==CPP_NAME){
          tree id=token->value;
          char *str=IDENTIFIER_POINTER(id);
@@ -208,7 +207,6 @@ static nboolean getCallerAndGenType(GenericParser *self,char **callObj,char **ge
    tree currentFunc=current_function_decl;
    char *funcName=IDENTIFIER_POINTER(DECL_NAME(currentFunc));
    //printf("getCallerAndGenType 00 %s\n",funcName);
-   aet_print_token(c_parser_peek_token (parser));
    c_token *first=c_parser_peek_token (parser);
    c_token *second=c_parser_peek_2nd_token (parser);
    if(first->type==CPP_NAME){
@@ -354,10 +352,8 @@ void generic_parser_enter(GenericParser *self)
    freeDirectives(self);
    createDirectives(self,genDefine);
    aet_parser_set_generic_state(self->parser,true);
-   aet_print_token(c_parser_peek_token (parser));
    // printf("value is  :%s\n",genDefine);
    c_parser_consume_token (parser);
-   aet_print_token(c_parser_peek_token (parser));
    n_free(genDefine);
 }
 
@@ -1364,7 +1360,6 @@ static tree convert_EP_E_COMPONENT_REF(tree component,tree trueType,tree rhsType
    if(rhsType && POINTER_TYPE_P(rhsType)){
       return  component;
    }
-   printf("第二种情况 E =int E *queue queue=...\n");
    //queue = val;
    //-->变成 *queue = val;
    tree pointerType = build_pointer_type (trueType);
@@ -1839,8 +1834,6 @@ static tree convert_EP_EP_INDIRECT_REF_RHS(tree indirect,tree trueType,tree lhsT
 {
    tree compref = TREE_OPERAND(indirect,0);
    if(TREE_CODE(compref)==POINTER_PLUS_EXPR){
-      printf("convert_EP_EP_INDIRECT_REF_RHS 转化右值到类型 00 queue[index] lhs:%d\n",
-               (lhsType && POINTER_TYPE_P(lhsType)));
       tree base = TREE_OPERAND (compref, 0); // queue
       tree offset = TREE_OPERAND (compref, 1);
 
@@ -1877,8 +1870,6 @@ static tree convert_EP_EP_INDIRECT_REF_RHS(tree indirect,tree trueType,tree lhsT
        }
       return result;
    }else if(TREE_CODE(compref)==COMPONENT_REF){
-      printf("convert_EP_EP_INDIRECT_REF_RHS 转化右值到类型 11-- queue[0] lhs:%d\n",
-               (lhsType && POINTER_TYPE_P(lhsType)));
       // 1. 构造 int **
       tree trueTypePointer = build_pointer_type (trueType);
       trueTypePointer = build_pointer_type (trueTypePointer);
@@ -2034,7 +2025,6 @@ NPtrArray *generic_parser_create_fwgb_text(char *content)
    return array;
 }
 
-
 /**
  * 用directive替换replaced中未定义的 GenericUnit
  */
@@ -2047,7 +2037,7 @@ void generic_parser_replace_model(GenericParser *self,GenericModel *replaced)
          for(j=0;j<self->directiveCount;j++){
             Directive *d=self->directives[j];
             if(u->name[0]==d->declName[0]){
-               printf("generic_parser_replace_model --%s %s\n",u->name,d->defineTypeName);
+               //printf("generic_parser_replace_model --%s %s\n",u->name,d->defineTypeName);
                n_free(u->name);
                u->name = n_strdup(d->defineTypeName);
                u->size = d->size;

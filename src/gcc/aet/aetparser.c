@@ -65,7 +65,6 @@
 #include "objectreturn.h"
 
 #include "aetparser.h"
-
 #include "aet-c-parser-header.h"
 #include "aetutils.h"
 
@@ -1764,8 +1763,6 @@ static tree c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
    && (!nested || !lookup_name (c_parser_peek_token (parser)->value))){
       tree name = c_parser_peek_token (parser)->value;
       n_debug("分析声明说明符 11：一般不到这里 name:%s nested:%d", IDENTIFIER_POINTER(name),nested);
-      aet_print_token(c_parser_peek_token (parser));
-
       /* Issue a warning about NAME being an unknown type name, perhaps
       with some kind of hint.
       If the user forgot a "struct" etc, suggest inserting
@@ -1831,6 +1828,7 @@ static tree c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
    genericDefineModel=generic_impl_pop_generic_from_declspecs(generic_impl_get(),specs);
    nboolean isConstructor = FALSE;
    if(aetParser->isAet){
+      //TFirst() TFrist进入了声明说明符c_declspecs 因为是类型，不是ident,如果是ident进入的是c_declarator
       isConstructor =  class_ctor_parser_from_specs(classImpl->classCtor,classImpl->className,specs);
    }
    if(genericDefineModel!=NULL){
@@ -1842,7 +1840,6 @@ static tree c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
    //zclei 试一下是不是析构函数
    if (aetParser->isAet && c_parser_next_token_is (parser, CPP_COMPL))
       class_finalize_parser_by_specs(classImpl->classFinalize,classImpl->className,specs);
-
 
    n_debug("分析声明说明符 33：finish_declspecs storage_class:%d genericDefineModel:%p",
          specs->storage_class,genericDefineModel);
@@ -2037,8 +2034,6 @@ static tree c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
       implicit int suffices).  */
       declarator = aet_parser_c_parser_declarator/*!c_parser_declarator*/(aetParser,
             specs->typespec_kind != ctsk_none, C_DTR_NORMAL, &dummy);
-      //n_debug("print declator----");
-      //aet_print_declarator(declarator);
       if (declarator == NULL){
          n_debug("分析声明说明符 100： count:%d declarator:%p", testcount,declarator);
          if (omp_declare_simd_clauses)
@@ -2353,6 +2348,7 @@ static tree c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
                object_return_add_var(object_return_get(),DECL_SOURCE_LOCATION(d),d);
                n_debug("分析声明说明符 119-xx context:%p extern:%d static:%d pub:%d ",
                      DECL_CONTEXT(d),DECL_EXTERNAL(d),TREE_STATIC(d),TREE_PUBLIC(d));
+               aet_print_tree(d);
                if(aetParser->isAet && setFundecl){//zclei
                   ;
                }else{
@@ -2511,14 +2507,14 @@ static tree c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
       DECL_STRUCT_FUNCTION (current_function_decl)->function_start_locus  = startloc;
       location_t endloc = startloc;
       tree fndecl = current_function_decl;//zclei 10.4.0
-      n_debug("---name----%s\n", IDENTIFIER_POINTER(DECL_NAME(fndecl)));
+      n_debug("---name----%p %s\n", fndecl,IDENTIFIER_POINTER(DECL_NAME(fndecl)));
       n_debug("public=%d\n", TREE_PUBLIC(fndecl));
       n_debug("external=%d\n", DECL_EXTERNAL(fndecl));
       n_debug("static=%d\n", TREE_STATIC(fndecl));
       n_debug("context=%p\n", DECL_CONTEXT(fndecl));
-      if(aetParser->isAet && !genericBlockFuncDefine && nested==0){//zclei 10.4.0
+      if(aetParser->isAet && !genericBlockFuncDefine && nested==0){//zclei
          generic_impl_check_and_set_func(generic_impl_get(),fndecl,genericDefineModel,funcGenericModel);
-         class_impl_end_function(classImpl,changeNameOk);
+         class_impl_ready_function_define(classImpl,changeNameOk);
       }else if(!aetParser->isAet && genericDefineModel && nested==0){
          //如下代码 泛型设在函数声明中，不是类中函数，是文件内的函数
          //static  AArray<int> * setdata(){
@@ -2552,7 +2548,6 @@ static tree c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
          in_late_binary_op = saved;
       }else{
          n_debug("分析声明说明符 131：对函数内部的复合语句进行分析 如果是MTCS函数，记录状态 count:%d declarator:%p", testcount,declarator);
-         aet_print_token(c_parser_peek_token (parser));
          if(func_mgr_is_mtcs_func(func_mgr_get(),fndecl)){
             n_debug("分析声明说明符 131-1 进入mtcs函数\n");
             mtcs_parser_enter_function_body(mtcsParser);
@@ -2583,6 +2578,7 @@ static tree c_parser_declaration_or_fndef (c_parser *parser, bool fndef_ok,
          if (fnbody)
             add_stmt (fnbody);
          class_impl_finish_function(class_impl_get(),fndecl,endloc);//zclei
+         n_debug("分析声明说明符 131-3 完成 函数 finsish %s\n",IDENTIFIER_POINTER(DECL_NAME(fndecl)));
          finish_function (endloc);
       }
       /* Get rid of the empty stmt list for GIMPLE/RTL.  */
@@ -3280,7 +3276,6 @@ end_at_defs:
             chainon (std_attrs,chainon (attrs, postfix_attrs)),struct_info, &expr);
       n_debug("分析struct 77 完成finish_struct count:%d--- ret.spec:%p postfix_attrs:%p std_attrs:%p",
             testcount,ret.spec,postfix_attrs,std_attrs);
-      aet_print_token(c_parser_peek_token (parser));
       ret.kind = ctsk_tagdef;//将会存在struct c_declspecs 中的typespec_kind字段
       ret.expr = expr;
       ret.expr_const_operands = true;
@@ -3377,8 +3372,6 @@ c_parser_struct_declaration (c_parser *parser, tree *expr)
   specs = build_null_declspecs ();
   decl_loc = c_parser_peek_token (parser)->location;
   n_debug("struct内的声明 00 建立空的声明说明符");
-  aet_print_token(c_parser_peek_token (parser));
-
   /* Strictly by the standard, we shouldn't allow _Alignas here,
      but it appears to have been intended to allow it there, so
      we're keeping it as it is until WG14 reaches a conclusion
@@ -3715,20 +3708,20 @@ static struct c_declarator * c_parser_direct_declarator (c_parser *parser,
    || c_parser_peek_token (parser)->id_kind == C_ID_ID)){
       const char *str1=IDENTIFIER_POINTER ((c_parser_peek_token (parser)->value));
       struct c_declarator *inner = build_id_declarator (c_parser_peek_token (parser)->value);
-      n_debug("直接解析声明 00  name: %s 创建声明符树节点(kind=cdk_id) inner:%p", str1,inner);
+     // n_debug("直接解析声明 00  name: %s 创建声明符树节点(kind=cdk_id) inner:%p", str1,inner);
       *seen_id = true;
       inner->id_loc = c_parser_peek_token (parser)->location;
       c_parser_consume_token (parser);
       if (c_parser_nth_token_starts_std_attributes (parser, 1))
          inner->u.id.attrs = c_parser_std_attribute_specifier_sequence (parser);
-      n_debug("直接解析声明 11 进入此函数开始分析声明实体,即 fun 函数声明语句中“ ( ”“ ) ”之间的内容 c_parser_direct_declarator_inner 并返回");
+     // n_debug("直接解析声明 11 进入此函数开始分析声明实体,即 fun 函数声明语句中“ ( ”“ ) ”之间的内容 c_parser_direct_declarator_inner 并返回");
       return c_parser_direct_declarator_inner (parser, *seen_id, inner);
    }
 
    if (kind != C_DTR_NORMAL
    && c_parser_next_token_is (parser, CPP_OPEN_SQUARE)
    && !c_parser_nth_token_starts_std_attributes (parser, 1)){
-      n_debug("直接解析声明 22 进入 c_parser_direct_declarator_inner ");
+      //n_debug("直接解析声明 22 进入 c_parser_direct_declarator_inner ");
       struct c_declarator *inner = build_id_declarator (NULL_TREE);
       inner->id_loc = c_parser_peek_token (parser)->location;
       return c_parser_direct_declarator_inner (parser, *seen_id, inner);
@@ -3738,8 +3731,7 @@ static struct c_declarator * c_parser_direct_declarator (c_parser *parser,
    parentheses.  */
 
    if (c_parser_next_token_is (parser, CPP_OPEN_PAREN)){
-      n_debug("直接解析声明 33 下一个token是CPP_OPEN_PAREN");
-      aet_print_token(c_parser_peek_token (parser));
+      //n_debug("直接解析声明 33 下一个token是CPP_OPEN_PAREN");
       tree attrs;
       struct c_declarator *inner;
       c_parser_consume_token (parser);
@@ -3751,9 +3743,8 @@ static struct c_declarator * c_parser_direct_declarator (c_parser *parser,
       && (c_parser_nth_token_starts_std_attributes (parser, 1)
       || c_parser_next_token_is (parser, CPP_ELLIPSIS)))
       || c_parser_next_token_is (parser, CPP_CLOSE_PAREN))){
-         n_debug("直接解析声明 44 下一个token是CPP_OPEN_PAREN ");
+        // n_debug("直接解析声明 44 下一个token是CPP_OPEN_PAREN ");
          struct c_arg_info *args = c_parser_parms_declarator (parser, kind == C_DTR_NORMAL,attrs, have_gnu_attrs);
-         n_debug("直接解析声明 44 --- 下一个token是CPP_OPEN_PAREN args:%p",args);
          if (args == NULL)
             return NULL;
          else{
@@ -3772,12 +3763,12 @@ static struct c_declarator * c_parser_direct_declarator (c_parser *parser,
          }
       }
       /* A parenthesized declarator.  */
-      n_debug("直接解析声明 66 调用c_parser_declarator 会不会死循环？");
+      //n_debug("直接解析声明 66 调用c_parser_declarator 会不会死循环？");
       inner = aet_parser_c_parser_declarator/*!c_parser_declarator*/(aetParser, type_seen_p, kind, seen_id);
       if (inner != NULL && attrs != NULL)
          inner = build_attrs_declarator (attrs, inner);
       if (c_parser_next_token_is (parser, CPP_CLOSE_PAREN)){
-         n_debug("直接解析声明 77 CPP_CLOSE_PAREN 完成了 int (*fun)的分析返回的declarator是一个指针里面的target是fun的declarator inner %p ",inner);
+         //n_debug("直接解析声明 77 CPP_CLOSE_PAREN 完成了 int (*fun)的分析返回的declarator是一个指针里面的target是fun的declarator inner %p ",inner);
          c_parser_consume_token (parser);
          if (inner == NULL)
             return NULL;
@@ -3788,7 +3779,7 @@ static struct c_declarator * c_parser_direct_declarator (c_parser *parser,
          return NULL;
       }
    }else{
-      n_debug("直接解析声明 88 kind == C_DTR_NORMAL %d 返回空否则build_id_declarator", kind == C_DTR_NORMAL);
+      //n_debug("直接解析声明 88 kind == C_DTR_NORMAL %d 返回空否则build_id_declarator", kind == C_DTR_NORMAL);
       if (kind == C_DTR_NORMAL){
          c_parser_error (parser, "expected identifier or %<(%>");
          return NULL;
@@ -6240,7 +6231,6 @@ static location_t c_parser_compound_statement_nostart (c_parser *parser)
    if (c_parser_next_token_is (parser, CPP_CLOSE_BRACE)){
       n_debug("函数复合语句 遇到CPP_CLOSE_BRACE 返回");
       class_impl_nest_op(classImpl,FALSE);//zclei 10.4.0
-      aet_print_token(c_parser_peek_token(parser));
       if(aetParser->isAet && classImpl->nest==0 && classImpl->isConstructor){//zclei 10.4.0
          //如果是构造函数加入返回语句
          nboolean re=class_ctor_add_return_stmt(classImpl->classCtor);
@@ -6374,13 +6364,11 @@ again:
          std_attrs = c_parser_std_attribute_specifier_sequence (parser);
          std_attrs = c_parser_handle_musttail (parser, std_attrs, a);
       }
-      aet_print_token(c_parser_peek_token (parser));
       if (c_parser_next_token_is_keyword (parser, RID_CASE)
       || c_parser_next_token_is_keyword (parser, RID_DEFAULT)
       || (c_parser_next_token_is (parser, CPP_NAME)
       && c_parser_peek_2nd_token (parser)->type == CPP_COLON)){
          n_debug("函数复合语句 22： c_parser_label count:%d", testcount);
-         aet_print_token(c_parser_peek_token(parser));
          if (c_parser_next_token_is_keyword (parser, RID_CASE))
             label_loc = c_parser_peek_2nd_token (parser)->location;
          else
@@ -6541,11 +6529,9 @@ again:
    if (last_label)
       pedwarn_c11 (label_loc, OPT_Wfree_labels,"label at end of compound statement");
    location_t endloc = c_parser_peek_token (parser)->location;
-   aet_print_token(c_parser_peek_token(parser));
    n_debug("函数复合语句 88aa：goto statement  count:%d  nest:%d isctor:%d", testcount,classImpl->nest,classImpl->isConstructor);
    class_impl_nest_op(classImpl,FALSE);//zclei 10.4.0
    //n_debug("函数复合语句 88xx：goto statement  count:%d  nest:%d isctor:%d", testcount,classImpl->nest,classImpl->isConstructor);
-   aet_print_token(c_parser_peek_token(parser));
    //zclei again是AET加上的
    if(aetParser->isAet && classImpl->nest==0 && classImpl->isConstructor){//zclei 10.4.0
       //如果是构造函数加入返回语句
@@ -7194,8 +7180,6 @@ c_parser_selection_header (c_parser *parser, bool switch_p)
   if (c_parser_next_tokens_start_declaration (parser))
     {
      n_debug("c_parser_selection_header 11 c_parser_next_tokens_start_declaration:%d",have_std_attrs);
-     aet_print_token(c_parser_peek_token (parser));
-
       pedwarn_c23 (loc, OPT_Wpedantic,
          "ISO C does not support if declarations before C2Y");
       expr.value = c_parser_declaration_or_fndef (parser,
@@ -8404,7 +8388,6 @@ static struct c_expr c_parser_expr_no_commas (c_parser *parser, struct c_expr *a
    exp_location = c_parser_peek_token (parser)->location;
    //n_debug("c_parser_expr_no_commas 33 右边作赋值表达式处理，赋值运算符:%s code:%s lhs.value:%p rhs.value:%p",
          //cpp_type2name(c_parser_peek_token (parser)->type,0),get_tree_code_name(code),lhs.value,rhs.value);
-   aet_print_token(c_parser_peek_token (parser));
    //zclei
    if(c_parser_next_token_is_keyword(parser,RID_AET_GENERIC_BLOCK)){
       n_debug("c_parser_expr_no_commas  发现genericblock\n");
@@ -8455,14 +8438,14 @@ static struct c_expr c_parser_conditional_expression (c_parser *parser, struct c
 {
    struct c_expr cond, exp1, exp2, ret;
    location_t start, cond_loc, colon_loc;
-   n_debug("c_parser_conditional_expression 00 条件表达式 ");
+   //n_debug("c_parser_conditional_expression 00 条件表达式 ");
    bool save_c_omp_array_section_p = c_omp_array_section_p;
 
    gcc_assert (!after || c_dialect_objc ());
 
    cond = c_parser_binary_expression (parser, after, omp_atomic_lhs);
    if (c_parser_next_token_is_not (parser, CPP_QUERY)){
-      n_debug("c_parser_conditional_expression 11 下一个token不是 CPP_QUERY 返回 after:%p",after);
+      //n_debug("c_parser_conditional_expression 11 下一个token不是 CPP_QUERY 返回 after:%p",after);
       return cond;
    }
 
@@ -8475,7 +8458,7 @@ static struct c_expr c_parser_conditional_expression (c_parser *parser, struct c
    cond = convert_lvalue_to_rvalue (cond_loc, cond, true, true);
    c_parser_consume_token (parser);
    if (c_parser_next_token_is (parser, CPP_COLON)){
-      n_debug("c_parser_conditional_expression 22 条件表达式  CPP_COLON ");
+      //n_debug("c_parser_conditional_expression 22 条件表达式  CPP_COLON ");
       tree eptype = NULL_TREE;
 
       location_t middle_loc = c_parser_peek_token (parser)->location;
@@ -8497,7 +8480,7 @@ static struct c_expr c_parser_conditional_expression (c_parser *parser, struct c
       cond.value = c_objc_common_truthvalue_conversion (cond_loc, exp1.value);
       c_inhibit_evaluation_warnings += cond.value == truthvalue_true_node;
    }else{
-      n_debug("c_parser_conditional_expression 33 条件表达式   ");
+     // n_debug("c_parser_conditional_expression 33 条件表达式   ");
       cond.value = c_objc_common_truthvalue_conversion (cond_loc, default_conversion (cond.value));
       c_inhibit_evaluation_warnings += cond.value == truthvalue_false_node;
       exp1 = c_parser_expression_conv (parser);
@@ -8507,7 +8490,7 @@ static struct c_expr c_parser_conditional_expression (c_parser *parser, struct c
 
    colon_loc = c_parser_peek_token (parser)->location;
    if (!c_parser_require (parser, CPP_COLON, "expected %<:%>")){
-      n_debug("c_parser_conditional_expression 44 条件表达式    ");
+     // n_debug("c_parser_conditional_expression 44 条件表达式    ");
       c_inhibit_evaluation_warnings -= cond.value == truthvalue_true_node;
       ret.set_error ();
       ret.original_code = ERROR_MARK;
@@ -8756,7 +8739,7 @@ c_parser_binary_expression (c_parser *parser, struct c_expr *after,
     sp--;                              \
   } while (0)
   gcc_assert (!after || c_dialect_objc ());
-  n_debug("c_parser_binary_expression 00 二元表达式 ");
+ // n_debug("c_parser_binary_expression 00 二元表达式 ");
   stack[0].loc = c_parser_peek_token (parser)->location;
   stack[0].expr = c_parser_cast_expression (parser, after);
   stack[0].prec = PREC_NONE;
@@ -8889,8 +8872,8 @@ c_parser_binary_expression (c_parser *parser, struct c_expr *after,
  out:
   while (sp > 0)
     POP;
-  n_debug("c_parser_binary_expression 33 二元表达式 expr.value:%p %s ",
-          stack[0].expr.value,stack[0].expr.value?get_tree_code_name(TREE_CODE(stack[0].expr.value)):"NULL");
+  //n_debug("c_parser_binary_expression 33 二元表达式 expr.value:%p %s ",
+          //stack[0].expr.value,stack[0].expr.value?get_tree_code_name(TREE_CODE(stack[0].expr.value)):"NULL");
   return stack[0].expr;
 #undef POP
 }
@@ -8934,8 +8917,7 @@ static struct c_expr c_parser_cast_expression (c_parser *parser, struct c_expr *
 {
    location_t cast_loc = c_parser_peek_token (parser)->location;
    gcc_assert (!after || c_dialect_objc ());
-   n_debug("c_parser_cast_expression 00 强转表达式 c_expr *after %p ",after);
-   aet_print_token(c_parser_peek_token (parser));
+   //n_debug("c_parser_cast_expression 00 强转表达式 c_expr *after %p ",after);
    if (after)
       return c_parser_postfix_expression_after_primary (parser,cast_loc, *after);
    //zclei 把泛型声明 E 转成aet_generic_E类型 或替换成实际类型
@@ -8994,10 +8976,7 @@ static struct c_expr c_parser_cast_expression (c_parser *parser, struct c_expr *
 
       expr.value= generic_impl_cast(generic_impl_get(),type_name,expr.value);//zclei 10.4.0
       ret.value = c_cast_expr (cast_loc, type_name, expr.value);
-      n_debug("start 00\n");
       ret.value=class_cast_cast(classImpl->classCast,cast_loc,type_name,ret.value);//zclei 10.4.0
-      n_debug("start 11\n");
-
       generic_impl_ready_check_cast(generic_impl_get(),type_name,ret.value);//zclei 10.4.0
      // n_debug("c_parser_cast_expression 33 %p %s",ret.value,get_tree_code_name(TREE_CODE(ret.value)));
       if (ret.value && expr.value)
@@ -9007,7 +8986,7 @@ static struct c_expr c_parser_cast_expression (c_parser *parser, struct c_expr *
       ret.m_decimal = 0;
       return ret;
    }else{
-      n_debug("c_parser_cast_expression 44 强转表达式 进入一元表达式处理流程 ");
+      //n_debug("c_parser_cast_expression 44 强转表达式 进入一元表达式处理流程 ");
       return c_parser_unary_expression (parser);
    }
 }
@@ -10043,8 +10022,8 @@ static struct c_expr c_parser_postfix_expression (c_parser *parser)
                nboolean isFun=(c_parser_peek_token (parser)->type== CPP_OPEN_PAREN);
                int action=0;
                expr= class_impl_process_expression(classImpl,expr,loc,genericDefineModel,id,isFun,&action);//zclei
-               n_debug("c_parser_postfix_expression 33 后缀表达式 CPP_NAME:%s action:%d original_type:%p expr:%p action:%d",
-                     IDENTIFIER_POINTER(id),action,expr.original_type,&expr,action);
+               //n_debug("c_parser_postfix_expression 33 后缀表达式 CPP_NAME:%s action:%d original_type:%p expr:%p action:%d",
+                     //IDENTIFIER_POINTER(id),action,expr.original_type,&expr,action);
                if(action==2){
                   n_debug("c_parser_postfix_expression 44 在aet中函数解析 CPP_NAME:%s action:%d ",
                         IDENTIFIER_POINTER(id),action);
@@ -10066,10 +10045,10 @@ static struct c_expr c_parser_postfix_expression (c_parser *parser)
                   printf("这是一个com.ai.NLayer\n");
                   goto classAccessLabel;
                }
-               if(aetParser->isAet && mtcs_parser_is_compiling(mtcsParser)){
+               if(mtcs_parser_is_compiling(mtcsParser)){
                    //检查是不是内置变量
                    tree decl = mtcs_parser_vars_parser(mtcsParser,loc,id);
-                   n_debug("正在编译的是MTCS函数，可能token是一个内置变量 %s decl:%p",IDENTIFIER_POINTER(id),decl);
+                   //n_debug("正在编译的是MTCS函数，可能token是一个内置变量 %s decl:%p",IDENTIFIER_POINTER(id),decl);
                    if(decl){
                       expr.original_code = ERROR_MARK;
                       expr.original_type = NULL;
@@ -10082,8 +10061,8 @@ static struct c_expr c_parser_postfix_expression (c_parser *parser)
                expr.value = build_external_ref (loc, id,isFun, &expr.original_type);
                generic_parser_record_const_decl(generic_parser_get(), idLoc,id,expr.value);
                mtcs_parser_postfix_expression (mtcsParser,loc,expr.value);
-               n_debug("c_parser_postfix_expression 77 后缀表达式 id:%s expr.value:%p ",
-                     IDENTIFIER_POINTER(id),expr.value);
+              // n_debug("c_parser_postfix_expression 77 后缀表达式 id:%s expr.value:%p ",
+                     //IDENTIFIER_POINTER(id),expr.value);
                set_c_expr_source_range (&expr, tok_range);
                break;
             }
@@ -11930,8 +11909,8 @@ static struct c_expr c_parser_postfix_expression_after_primary (c_parser *parser
    location_t start;
    location_t finish;
    char *tempname=NULL;//zclei 测试用的
-   n_debug("c_parser_postfix_expression_after_primary 00 type:%s expr:%p %s, ",
-         cpp_type2name(c_parser_peek_token (parser)->type,0),expr.value, get_tree_code_name(TREE_CODE(expr.value)));
+   //n_debug("c_parser_postfix_expression_after_primary 00 type:%s expr:%p %s, ",
+         //cpp_type2name(c_parser_peek_token (parser)->type,0),expr.value, get_tree_code_name(TREE_CODE(expr.value)));
    while (true){
       location_t op_loc = c_parser_peek_token (parser)->location;
       SelectFunc selectFunc;//zclei
@@ -11957,7 +11936,7 @@ static struct c_expr c_parser_postfix_expression_after_primary (c_parser *parser
 
             start = expr.get_start ();
             finish = parser->tokens_buf[0].location;
-            n_debug("c_parser_postfix_expression_after_primary --00 数组引用");
+            //n_debug("c_parser_postfix_expression_after_primary --00 数组引用");
             set_c_expr_source_range (&expr, start, finish);
             expr.original_code = ERROR_MARK;
             expr.original_type = NULL;
@@ -11972,8 +11951,8 @@ static struct c_expr c_parser_postfix_expression_after_primary (c_parser *parser
                sizeof_arg[i] = NULL_TREE;
                sizeof_arg_loc[i] = UNKNOWN_LOCATION;
             }
-            n_debug("c_parser_postfix_expression_after_primary 11 进入函数参数处理 %p %s ",
-                  expr.value, get_tree_code_name(TREE_CODE(expr.value)));
+            //n_debug("c_parser_postfix_expression_after_primary 11 进入函数参数处理 %p %s ",
+                  //expr.value, get_tree_code_name(TREE_CODE(expr.value)));
             new_object_set_parser_parms_state(new_object_get(),TRUE);//zclei 10.4.0
             literal_zero_mask = 0;
             if (c_parser_next_token_is (parser, CPP_CLOSE_PAREN))
@@ -12026,8 +12005,8 @@ static struct c_expr c_parser_postfix_expression_after_primary (c_parser *parser
 
             new_object_set_parser_parms_state(new_object_get(),FALSE);//zclei 10.4.0
             parens.skip_until_found_close (parser);//zclei 10.4.0源代码是： c_parser_skip_until_found (parser, CPP_CLOSE_PAREN,"expected %<)%>");
-            n_debug("c_parser_postfix_expression_after_primary 22 函数参数处理完成 expr.value:%s %p 参数个数:%d",
-                  get_tree_code_name(TREE_CODE(expr.value)),expr.value,vec_safe_length (exprlist));
+            //n_debug("c_parser_postfix_expression_after_primary 22 函数参数处理完成 expr.value:%s %p 参数个数:%d",
+                 // get_tree_code_name(TREE_CODE(expr.value)),expr.value,vec_safe_length (exprlist));
             if(class_impl_is_aet_class_component_ref_call(classImpl,expr)){
                if(!class_util_add_self(expr,&exprlist,&origtypes,&arg_loc)){
                   n_debug("需要加入参数self到参数列表中 参数个数:%d,但失败了。\n",vec_safe_length (exprlist));
@@ -12037,9 +12016,11 @@ static struct c_expr c_parser_postfix_expression_after_primary (c_parser *parser
             expr=class_impl_replace_func_id(classImpl,expr,exprlist,origtypes,arg_loc,expr_loc,&selectFunc);//zclei
          }
          orig_expr = expr;
-         n_debug("c_parser_postfix_expression_after_primary 33 函数参数处理完成 expr.value:%s :%p origtypes:%p 参数个数:%d",
-               get_tree_code_name(TREE_CODE(expr.value)),expr.value,origtypes,vec_safe_length (exprlist));
+         //n_debug("c_parser_postfix_expression_after_primary 33 函数参数处理完成 expr.value:%s :%p origtypes:%p 参数个数:%d",
+               //get_tree_code_name(TREE_CODE(expr.value)),expr.value,origtypes,vec_safe_length (exprlist));
+
          mark_exp_read (expr.value);
+
          if (warn_sizeof_pointer_memaccess)
             sizeof_pointer_memaccess_warning (sizeof_arg_loc,  expr.value, exprlist, sizeof_arg, sizeof_ptr_memacc_comptypes);
          if (TREE_CODE (expr.value) == FUNCTION_DECL){
@@ -12079,10 +12060,9 @@ static struct c_expr c_parser_postfix_expression_after_primary (c_parser *parser
             expr.value=generic_call_convert_generic_to_user(generic_call_get(),expr.value);//zclei 10.4.0
             expr.value=nameless_call_parser(nameless_call_get(),expr.value);//zclei
             class_impl_add_implicitly_actual_param(classImpl,expr.value, exprlist,origtypes);//zclei
-            //处理核函数，转为MtcsLanuch的lanuch调用。
+            //处理核函数，转为MtcsLanuch的lanuch调用。用divide函数替换device host函数
             expr.value=class_impl_record_mtcs_call(classImpl,expr_loc,selectFunc.funcdecl,
                   expr.value,selectFunc.classFunc,selectFunc.sucessed,exprlist);//zclei
-
             if(class_func_is_func_generic(selectFunc.classFunc)){
                expr.value= generic_call_build_call(generic_call_get(), selectFunc.classFunc,
                      defineGenModel,expr_loc,expr.value);
@@ -12147,16 +12127,16 @@ static struct c_expr c_parser_postfix_expression_after_primary (c_parser *parser
             break;
          case CPP_DEREF:
             /* Structure element reference.  */
-            n_debug("c_parser_postfix_expression_after_primary 77 指针引用-> %p %s ",
-            expr.value, get_tree_code_name(TREE_CODE(expr.value)));
+            //n_debug("c_parser_postfix_expression_after_primary 77 指针引用-> %p %s ",
+                  //expr.value, get_tree_code_name(TREE_CODE(expr.value)));
             c_parser_consume_token (parser);
             expr = convert_lvalue_to_rvalue (expr_loc, expr, true, false);
             if (c_parser_next_token_is (parser, CPP_NAME)){
                c_token *comp_tok = c_parser_peek_token (parser);
                ident = comp_tok->value;
                comp_loc = comp_tok->location;
-               n_debug("c_parser_postfix_expression_after_primary 88 指针引用-> name:%s expr.value:%p %s ",
-                     IDENTIFIER_POINTER(ident),expr.value,get_tree_code_name(TREE_CODE(expr.value)));
+               //n_debug("c_parser_postfix_expression_after_primary 88 指针引用-> name:%s expr.value:%p %s ",
+                     //IDENTIFIER_POINTER(ident),expr.value,get_tree_code_name(TREE_CODE(expr.value)));
             }else{
                c_parser_error (parser, "expected identifier");
                expr.set_error ();
@@ -12240,14 +12220,13 @@ c_parser_expression (c_parser *parser)
 {
   location_t tloc = c_parser_peek_token (parser)->location;
   struct c_expr expr;
-     n_debug("c_parser_expression:00 对表达式实质性分析 先把即将分析的表达式当作赋值表达式处理");
-    aet_print_token(c_parser_peek_token(parser));
+  //n_debug("c_parser_expression:00 对表达式实质性分析 先把即将分析的表达式当作赋值表达式处理");
   expr = c_parser_expr_no_commas (parser, NULL);
   if (c_parser_next_token_is (parser, CPP_COMMA))
     expr = convert_lvalue_to_rvalue (tloc, expr, true, false);
   while (c_parser_next_token_is (parser, CPP_COMMA))
     {
-           n_debug("c_parser_expression:11 有CPP_COMMA");
+      //n_debug("c_parser_expression:11 有CPP_COMMA");
       struct c_expr next;
       tree lhsval;
       location_t loc = c_parser_peek_token (parser)->location;
@@ -28002,7 +27981,6 @@ static void aet_parser_c_parser_declspecs_enum_dot (AetParser *self,struct c_typ
 void aet_parser_c_parser_declspecs_generic (AetParser *self,struct c_declspecs *specs)
 {
    c_parser *parser = self->parser;
-   aet_print_token(c_parser_peek_token (parser));
    if(c_parser_next_token_is (parser, CPP_LESS)){
       c_token * secondToken=c_parser_peek_2nd_token (parser);
       bool typeName=c_token_starts_typename (secondToken);
@@ -28042,7 +28020,7 @@ static nboolean aet_parser_c_parser_declspecs_keyword (AetParser *self,location_
          //触发加入<aet.h>,如果需要加入，返回FALSE，留到加完#include <aet.h>后再进入这里。
          if(class_parser_add_include(classParser))
             return FALSE;
-         t= class_parser_parser_class(classParser);
+         t = class_parser_parser_class(classParser,specs->attrs);
          declspecs_add_type (loc, specs, t);
          break;
       case RID_AET_ABSTRACT:
@@ -28268,24 +28246,24 @@ struct c_declarator * aet_parser_c_parser_declarator (AetParser *self, bool type
    /* Parse any initial pointer part.  */
    if (c_parser_next_token_is (parser, CPP_MULT)){
       struct c_declspecs *quals_attrs = build_null_declspecs ();
-      n_debug("解析声明符：00 是*号 --- specs:%p ", quals_attrs);
+     // n_debug("解析声明符：00 是*号 --- specs:%p ", quals_attrs);
       struct c_declarator *inner;
       c_parser_consume_token (parser);
       aet_parser_c_parser_declspecs/*!c_parser_declspecs*/(self, quals_attrs, false, false, true,
             false, false, true, false, cla_prefer_id);
       inner = aet_parser_c_parser_declarator/*!c_parser_declarator*/(self, type_seen_p, kind, seen_id);
-      n_debug("解析声明符：11 是*号 --- inner:%p ", inner);
+      //n_debug("解析声明符：11 是*号 --- inner:%p ", inner);
       if (inner == NULL)
          return NULL;
       else{
          struct c_declarator *pointer= make_pointer_declarator (quals_attrs, inner);
-         n_debug("解析声明符：22 返回指针类型的c_declarator  新的declarator:%p inner:%p specs:%p ",pointer,inner,quals_attrs);
+        // n_debug("解析声明符：22 返回指针类型的c_declarator  新的declarator:%p inner:%p specs:%p ",pointer,inner,quals_attrs);
          return pointer;
       }
    }
    /* Now we have a direct declarator, direct abstract declarator or
    nothing (which counts as a direct abstract declarator here).  */
-   n_debug("解析声明符：33 进入  c_parser_direct_declarator---");
+  // n_debug("解析声明符：33 进入  c_parser_direct_declarator---");
    return c_parser_direct_declarator (parser, type_seen_p, kind, seen_id);
 }
 
@@ -28476,7 +28454,6 @@ void aet_parser_c_parser_declspecs (AetParser *self, struct c_declspecs *specs,
             //count,c_parser_peek_token (parser)->keyword,seen_type);
             break;
          }
-         tree ident=c_parser_peek_token (parser)->value;//zclei
          /* Now at an unknown typename (C_ID_ID), a C_ID_TYPENAME or
          a C_ID_CLASSNAME.  */
          c_parser_consume_token (parser);
@@ -28516,7 +28493,7 @@ void aet_parser_c_parser_declspecs (AetParser *self, struct c_declspecs *specs,
          t.has_enum_type_specifier = false;
          //zclei 解析 AObject.EnumName
          aet_parser_c_parser_declspecs_enum_dot(aetParser,&t);//zclei
-         declspecs_add_type (name_token->location, specs, t);
+         declspecs_add_type (loc, specs, t);
          //n_debug("声明说明符语法 55 continue count:%d keyword:%d",count,c_parser_peek_token (parser)->keyword);
          aet_parser_c_parser_declspecs_generic(aetParser,specs);//zclei
          continue;
@@ -28624,7 +28601,6 @@ void aet_parser_c_parser_declspecs (AetParser *self, struct c_declspecs *specs,
             attrs_ok = true;
             seen_type = true;
             //n_debug("声明说明符语法 103 结构体与联合声明说明符语法开始： count:%d specs:%p ",count,specs);
-            //aet_print_token(c_parser_peek_token (parser));
             //t中的spec就是struct 关键字的tree
             t = c_parser_struct_or_union_specifier (parser);
             invoke_plugin_callbacks (PLUGIN_FINISH_TYPE, t.spec);
@@ -28881,6 +28857,12 @@ void  aet_parser_convert_type_decl (tree decl,c_token *who)
          n_error("枚举是错了----\n");
       }
    }
+}
+
+//原型 c_parser_skip_to_closing_brace c-parser.cc
+bool aet_parser_c_parser_skip_to_closing_brace (AetParser *self)
+{
+   c_parser_skip_to_closing_brace(self->parser);
 }
 
 AetParser *aet_parser_get()

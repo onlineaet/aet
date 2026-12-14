@@ -4697,10 +4697,6 @@ static tree extract_muldiv_1 (MtcsConst *self,tree t, tree c, enum tree_code cod
    enum tree_code tcode = TREE_CODE (t);
    tree ctype = type;
    if (wide_type){
-      n_debug("extract_muldiv_1--\n");
-      aet_print_tree(t);
-      aet_print_tree(type);
-
       if (TREE_CODE (type) == BITINT_TYPE || TREE_CODE (wide_type) == BITINT_TYPE){
          if (TYPE_PRECISION (wide_type) > TYPE_PRECISION (type))
             ctype = wide_type;
@@ -5664,11 +5660,16 @@ tree mtcs_const_fold_binary_loc (MtcsConst *self,location_t loc, enum tree_code 
    tem = generic_simplify (loc, code, ts[0], ts[1],ts[2]);
    if (tem){
       tem = mtcs_port_host_to_device(mtcsPort,tem);
+      mtcs_port_host_to_device(mtcsPort,ts,3);
+      type = ts[0];
+      op0 = ts[1];
+      op1 = ts[2];
       return tem;
    }
-   else{
-      mtcs_port_host_to_device(mtcsPort,ts,3);
-   }
+   mtcs_port_host_to_device(mtcsPort,ts,3);
+   type = ts[0];
+   op0 = ts[1];
+   op1 = ts[2];
 
    /* ARG0 is the first operand of EXPR, and ARG1 is the second operand.
 
@@ -6168,7 +6169,7 @@ tree mtcs_const_fold_binary_loc (MtcsConst *self,location_t loc, enum tree_code 
          __complex__ ( x, -y ).  This is not the same for SNaNs or if
          signed zeros are involved.  */
          if (!mtcs_mode_honor_snans/*!HONOR_SNANS*/(mtcsMode,arg0)
-         && !HONOR_SIGNED_ZEROS (arg0)
+         && !mtcs_mode_honor_signed_zeros/*!HONOR_SIGNED_ZEROS*/(mtcsMode,arg0)
          && COMPLEX_FLOAT_TYPE_P (TREE_TYPE (arg0))){
             tree rtype = TREE_TYPE (TREE_TYPE (arg0));
             tree arg0r = fold_unary_loc (loc, REALPART_EXPR, rtype, arg0);

@@ -74,6 +74,7 @@
 #include "mtcsexpmed.h"
 #include "mtcstarget.h"
 #include "mtcsasm.h"
+#include "mtcsprintrtl.h"
 
 /* Test whether a value is zero of a power of two.  */
 //原型 EXACT_POWER_OF_2_OR_ZERO_P expmed.cc
@@ -780,176 +781,181 @@ static rtx extract_integral_bit_field (MtcsExpmed *self,rtx op0, opt_scalar_int_
                 rtx target, machine_mode mode, machine_mode tmode,
                 bool reverse, bool fallback_p)
 {
-  MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
-  MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
-  MtcsFunc *mtcsFunc=mtcs_target_get_func(mtcsTarget);
-  MtcsRtlData *mtcsRtlData=mtcs_func_get_rtl_data(mtcsFunc);
-  MtcsExplow *mtcsExplow=mtcs_target_get_explow(mtcsTarget);
-  MtcsRTL *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
-  MtcsEmit *mtcsEmit=mtcs_target_get_emit(mtcsTarget);
-  MtcsSimplifyRtx *mtcsSimplifyRtx=mtcs_target_get_simplify_rtx(mtcsTarget);
-  MtcsExpr *mtcsExpr=mtcs_target_get_expr(mtcsTarget);
-  MtcsOptabs *mtcsOptabs=mtcs_target_get_optabs(mtcsTarget);
-  MtcsReg *mtcsReg=mtcs_target_get_reg(mtcsTarget);
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsFunc *mtcsFunc=mtcs_target_get_func(mtcsTarget);
+   MtcsRtlData *mtcsRtlData=mtcs_func_get_rtl_data(mtcsFunc);
+   MtcsExplow *mtcsExplow=mtcs_target_get_explow(mtcsTarget);
+   MtcsRTL *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
+   MtcsEmit *mtcsEmit=mtcs_target_get_emit(mtcsTarget);
+   MtcsSimplifyRtx *mtcsSimplifyRtx=mtcs_target_get_simplify_rtx(mtcsTarget);
+   MtcsExpr *mtcsExpr=mtcs_target_get_expr(mtcsTarget);
+   MtcsOptabs *mtcsOptabs=mtcs_target_get_optabs(mtcsTarget);
+   MtcsReg *mtcsReg=mtcs_target_get_reg(mtcsTarget);
 
-  /* Handle fields bigger than a word.  */
+   /* Handle fields bigger than a word.  */
 
-  if (bitsize > BITS_PER_WORD){
+   if (bitsize > BITS_PER_WORD){
       /* Here we transfer the words of the field
-     in the order least significant first.
-     This is because the most significant word is the one which may
-     be less than full.  */
+      in the order least significant first.
+      This is because the most significant word is the one which may
+      be less than full.  */
 
       const bool backwards = WORDS_BIG_ENDIAN;
       unsigned int nwords = (bitsize + (BITS_PER_WORD - 1)) / BITS_PER_WORD;
       unsigned int i;
       rtx_insn *last;
 
-      if (target == 0 || !REG_P (target) || !mtcs_optabs_valid_multiword_target_p/*!valid_multiword_target_p*/(mtcsOptabs,target))
-          target = mtcs_emit_gen_reg_rtx/*!gen_reg_rtx*/(mtcsEmit,mode);
+      if (target == 0 || !REG_P (target)
+      || !mtcs_optabs_valid_multiword_target_p/*!valid_multiword_target_p*/(mtcsOptabs,target))
+         target = mtcs_emit_gen_reg_rtx/*!gen_reg_rtx*/(mtcsEmit,mode);
 
-      /* In case we're about to clobber a base register or something
-     (see gcc.c-torture/execute/20040625-1.c).   */
+       /* In case we're about to clobber a base register or something
+      (see gcc.c-torture/execute/20040625-1.c).   */
       if (reg_mentioned_p (target, op0))
-          target = mtcs_emit_gen_reg_rtx/*!gen_reg_rtx*/(mtcsEmit,mode);
+         target = mtcs_emit_gen_reg_rtx/*!gen_reg_rtx*/(mtcsEmit,mode);
 
       /* Indicate for flow that the entire target reg is being set.  */
       mtcs_emit_emit_clobber/*!emit_clobber*/(mtcsEmit,target);
 
       /* The mode must be fixed-size, since extract_bit_field_1 handles
-     extractions from variable-sized objects before calling this
-     function.  */
+      extractions from variable-sized objects before calling this
+      function.  */
       unsigned int target_size = mtcs_mode_get_size_poly/*!GET_MODE_SIZE*/(mtcsMode,GET_MODE (target)).to_constant ();
       last = mtcs_rtl_data_get_last_insn (mtcsRtlData);
       for (i = 0; i < nwords; i++){
-          /* If I is 0, use the low-order word in both field and target;
-             if I is 1, use the next to lowest word; and so on.  */
-          /* Word number in TARGET to use.  */
-          unsigned int wordnum = (backwards ? target_size / UNITS_PER_WORD - i - 1 : i);
-          /* Offset from start of field in OP0.  */
-          unsigned int bit_offset = (backwards ^ reverse
-                         ? MAX ((int) bitsize - ((int) i + 1)* BITS_PER_WORD,0) : (int) i * BITS_PER_WORD);
-          rtx target_part =mtcs_rtl_operand_subword/*!operand_subword*/(mtcsRTL,target, wordnum, 1, VOIDmode);
-          rtx result_part = extract_bit_field_1(self,op0, MIN (BITS_PER_WORD,bitsize - i * BITS_PER_WORD),
-                       bitnum + bit_offset,(unsignedp ? 1 : -1), target_part,
-                       mode, word_mode, reverse, fallback_p, NULL);
+         /* If I is 0, use the low-order word in both field and target;
+         if I is 1, use the next to lowest word; and so on.  */
+         /* Word number in TARGET to use.  */
+         unsigned int wordnum = (backwards ? target_size / UNITS_PER_WORD - i - 1 : i);
+         /* Offset from start of field in OP0.  */
+         unsigned int bit_offset = (backwards ^ reverse
+                  ? MAX ((int) bitsize - ((int) i + 1)* BITS_PER_WORD,0) : (int) i * BITS_PER_WORD);
+         rtx target_part =mtcs_rtl_operand_subword/*!operand_subword*/(mtcsRTL,target, wordnum, 1, VOIDmode);
+         rtx result_part = extract_bit_field_1(self,op0, MIN (BITS_PER_WORD,bitsize - i * BITS_PER_WORD),
+                  bitnum + bit_offset,(unsignedp ? 1 : -1), target_part,
+                     mode, word_mode, reverse, fallback_p, NULL);
 
-          gcc_assert (target_part);
-          if (!result_part){
-              mtcs_rtl_data_delete_insns_since(mtcsRtlData,last);
-              return NULL;
-          }
+         gcc_assert (target_part);
+         if (!result_part){
+            mtcs_rtl_data_delete_insns_since(mtcsRtlData,last);
+            return NULL;
+         }
 
-          if (result_part != target_part)
-              mtcs_expr_emit_move_insn/*!emit_move_insn*/(mtcsExpr,target_part, result_part);
+         if (result_part != target_part)
+            mtcs_expr_emit_move_insn/*!emit_move_insn*/(mtcsExpr,target_part, result_part);
       }
 
       if (unsignedp){
-          /* Unless we've filled TARGET, the upper regs in a multi-reg value
-             need to be zero'd out.  */
-          if (target_size > nwords * UNITS_PER_WORD){
-              unsigned int i, total_words;
 
-              total_words = target_size / UNITS_PER_WORD;
-              for (i = nwords; i < total_words; i++)
-                  mtcs_expr_emit_move_insn/*!emit_move_insn*/(mtcsExpr,mtcs_rtl_operand_subword/*!operand_subword*/(mtcsRTL,target,
-                        backwards ? total_words - i - 1 : i, 1, VOIDmode),const0_rtx);
-          }
-          return target;
+         /* Unless we've filled TARGET, the upper regs in a multi-reg value
+         need to be zero'd out.  */
+         if (target_size > nwords * UNITS_PER_WORD){
+            unsigned int i, total_words;
+
+            total_words = target_size / UNITS_PER_WORD;
+            for (i = nwords; i < total_words; i++)
+               mtcs_expr_emit_move_insn/*!emit_move_insn*/(mtcsExpr,mtcs_rtl_operand_subword/*!operand_subword*/(mtcsRTL,
+                     target,backwards ? total_words - i - 1 : i, 1, VOIDmode),const0_rtx);
+         }
+         return target;
       }
 
       /* Signed bit field: sign-extend with two arithmetic shifts.  */
       target = mtcs_expmed_expand_shift(self,LSHIFT_EXPR, mode, target,
-                 mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,mode) - bitsize, NULL_RTX, 0);
+               mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,mode) - bitsize, NULL_RTX, 0);
       return mtcs_expmed_expand_shift(self,RSHIFT_EXPR, mode, target,
-              mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,mode) - bitsize, NULL_RTX, 0);
-  }
+            mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,mode) - bitsize, NULL_RTX, 0);
+   }
 
-  /* If OP0 is a multi-word register, narrow it to the affected word.
-     If the region spans two words, defer to extract_split_bit_field.  */
-  if (!MEM_P (op0) && mtcs_mode_get_size/*!GET_MODE_SIZE*/(mtcsMode,op0_mode.require ()) > UNITS_PER_WORD){
+   /* If OP0 is a multi-word register, narrow it to the affected word.
+   If the region spans two words, defer to extract_split_bit_field.  */
+   if (!MEM_P (op0) && mtcs_mode_get_size/*!GET_MODE_SIZE*/(mtcsMode,op0_mode.require ()) > UNITS_PER_WORD){
       if (bitnum % BITS_PER_WORD + bitsize > BITS_PER_WORD){
-      if (!fallback_p)
-        return NULL_RTX;
-      target = extract_split_bit_field(self,op0, op0_mode, bitsize, bitnum,unsignedp, reverse);
-      return convert_extracted_bit_field(self,target, mode, tmode, unsignedp);
-    }
+         if (!fallback_p)
+            return NULL_RTX;
+         target = extract_split_bit_field(self,op0, op0_mode, bitsize, bitnum,unsignedp, reverse);
+         return convert_extracted_bit_field(self,target, mode, tmode, unsignedp);
+      }
       /* If OP0 is a hard register, copy it to a pseudo before calling
-     simplify_gen_subreg.  */
+      simplify_gen_subreg.  */
       if (REG_P (op0) && mtcs_reg_is_hard_rtx/*!HARD_REGISTER_P*/(mtcsReg,op0))
-          op0 = mtcs_explow_copy_to_reg/*!copy_to_reg*/(mtcsExplow,op0);
-      op0 = mtcs_simplify_rtx_gen_subreg/*!simplify_gen_subreg*/(mtcsSimplifyRtx,word_mode, op0, op0_mode.require (),
-                 bitnum / BITS_PER_WORD * UNITS_PER_WORD);
+         op0 = mtcs_explow_copy_to_reg/*!copy_to_reg*/(mtcsExplow,op0);
+      op0 = mtcs_simplify_rtx_gen_subreg/*!simplify_gen_subreg*/(mtcsSimplifyRtx,
+            word_mode, op0, op0_mode.require (),bitnum / BITS_PER_WORD * UNITS_PER_WORD);
       op0_mode = word_mode;
       bitnum %= BITS_PER_WORD;
-    }
+   }
 
-  /* From here on we know the desired field is smaller than a word.
-     If OP0 is a register, it too fits within a word.  */
-  enum extraction_pattern pattern = unsignedp ? EP_extzv : EP_extv;
-  extraction_insn extv;
-  if (!MEM_P (op0)
-      && !reverse
-      /* ??? We could limit the structure size to the part of OP0 that
-     contains the field, with appropriate checks for endianness
-     and TARGET_TRULY_NOOP_TRUNCATION.  */
-      && mtcs_optabs_get_best_reg_extraction_insn/*!get_best_reg_extraction_insn*/(mtcsOptabs,&extv, pattern,
-                       mtcs_mode_get_bitsize(mtcsMode,op0_mode.require ()), tmode)){
-          rtx result = extract_bit_field_using_extv(self,&extv, op0, op0_mode,
-                             bitsize, bitnum, unsignedp, target, mode, tmode);
-          if (result)
-              return result;
-  }
+   /* From here on we know the desired field is smaller than a word.
+   If OP0 is a register, it too fits within a word.  */
+   enum extraction_pattern pattern = unsignedp ? EP_extzv : EP_extv;
+   extraction_insn extv;
+   if (!MEM_P (op0)
+         && !reverse
+         /* ??? We could limit the structure size to the part of OP0 that
+         contains the field, with appropriate checks for endianness
+         and TARGET_TRULY_NOOP_TRUNCATION.  */
+         && mtcs_optabs_get_best_reg_extraction_insn/*!get_best_reg_extraction_insn*/(mtcsOptabs,&extv, pattern,
+         mtcs_mode_get_bitsize(mtcsMode,op0_mode.require ()), tmode)){
+      rtx result = extract_bit_field_using_extv(self,&extv, op0, op0_mode,
+                           bitsize, bitnum, unsignedp, target, mode, tmode);
+      mtcs_print_rtl(stderr,result);
 
-  /* If OP0 is a memory, try copying it to a register and seeing if a
-     cheap register alternative is available.  */
-  if (MEM_P (op0) & !reverse){
-      if (mtcs_optabs_get_best_mem_extraction_insn/*!get_best_mem_extraction_insn*/(mtcsOptabs,&extv, pattern, bitsize, bitnum,tmode)){
-              rtx result = extract_bit_field_using_extv(self,&extv, op0, op0_mode,bitsize, bitnum,unsignedp, target, mode,tmode);
+      if (result)
+         return result;
+   }
+
+   /* If OP0 is a memory, try copying it to a register and seeing if a
+   cheap register alternative is available.  */
+   if (MEM_P (op0) & !reverse){
+      if (mtcs_optabs_get_best_mem_extraction_insn/*!get_best_mem_extraction_insn*/(mtcsOptabs,
+                        &extv, pattern, bitsize, bitnum,tmode)){
+         rtx result = extract_bit_field_using_extv(self,
+               &extv, op0, op0_mode,bitsize, bitnum,unsignedp, target, mode,tmode);
           if (result)
             return result;
       }
 
       rtx_insn *last =mtcs_rtl_data_get_last_insn (mtcsRtlData);
-
       /* Try loading part of OP0 into a register and extracting the
-     bitfield from that.  */
+      bitfield from that.  */
       unsigned HOST_WIDE_INT bitpos;
       rtx xop0 = adjust_bit_field_mem_for_reg(self,pattern, op0, bitsize, bitnum,0, 0, tmode, &bitpos);
       if (xop0){
-          xop0 = mtcs_explow_copy_to_reg/*!copy_to_reg*/(mtcsExplow,xop0);
-          rtx result = extract_bit_field_1(self,xop0, bitsize, bitpos,
-                            unsignedp, target,mode, tmode, reverse, false, NULL);
-          if (result)
+         xop0 = mtcs_explow_copy_to_reg/*!copy_to_reg*/(mtcsExplow,xop0);
+         rtx result = extract_bit_field_1(self,xop0, bitsize, bitpos,
+         unsignedp, target,mode, tmode, reverse, false, NULL);
+         if (result)
             return result;
-          mtcs_rtl_data_delete_insns_since(mtcsRtlData,last);
+         mtcs_rtl_data_delete_insns_since(mtcsRtlData,last);
       }
-  }
+   }
 
-  if (!fallback_p)
-    return NULL;
+   if (!fallback_p)
+      return NULL;
 
-  /* Find a correspondingly-sized integer field, so we can apply
-     shifts and masks to it.  */
-  scalar_int_mode int_mode;
-  if (!mtcs_mode_int_mode_for_mode/*!int_mode_for_mode*/(mtcsMode,tmode).exists (&int_mode))
-    /* If this fails, we should probably push op0 out to memory and then
-       do a load.  */
-    int_mode = mtcs_mode_int_mode_for_mode/*!int_mode_for_mode*/(mtcsMode,mode).require ();
+   /* Find a correspondingly-sized integer field, so we can apply
+   shifts and masks to it.  */
+   scalar_int_mode int_mode;
+   if (!mtcs_mode_int_mode_for_mode/*!int_mode_for_mode*/(mtcsMode,tmode).exists (&int_mode))
+      /* If this fails, we should probably push op0 out to memory and then
+      do a load.  */
+      int_mode = mtcs_mode_int_mode_for_mode/*!int_mode_for_mode*/(mtcsMode,mode).require ();
 
-  target = extract_fixed_bit_field(self,int_mode, op0, op0_mode, bitsize,bitnum, target, unsignedp, reverse);
-  /* Complex values must be reversed piecewise, so we need to undo the global
-     reversal, convert to the complex mode and reverse again.  */
-  if (reverse && mtcs_mode_is_complex_p/*!COMPLEX_MODE_P*/(mtcsMode,tmode))
-    {
+   target = extract_fixed_bit_field(self,int_mode, op0, op0_mode, bitsize,bitnum, target, unsignedp, reverse);
+
+   /* Complex values must be reversed piecewise, so we need to undo the global
+   reversal, convert to the complex mode and reverse again.  */
+   if (reverse && mtcs_mode_is_complex_p/*!COMPLEX_MODE_P*/(mtcsMode,tmode)){
       target = mtcs_expmed_flip_storage_order/*!flip_storage_order*/(self,int_mode, target);
       target = convert_extracted_bit_field(self,target, mode, tmode, unsignedp);
       target = mtcs_expmed_flip_storage_order/*!flip_storage_order*/(self,tmode, target);
-    }
-  else
-    target = convert_extracted_bit_field(self,target, mode, tmode, unsignedp);
+   }else
+      target = convert_extracted_bit_field(self,target, mode, tmode, unsignedp);
 
-  return target;
+
+   return target;
 }
 
 /* Helper function for extract_fixed_bit_field, extracts
@@ -975,7 +981,6 @@ static rtx extract_fixed_bit_field_1 (MtcsExpmed *self,machine_mode tmode, rtx o
     /* BITNUM is the distance between our msb and that of OP0.
        Convert it to the distance from the lsb.  */
     bitnum = mtcs_mode_get_size/*!GET_MODE_BITSIZE*/(mtcsMode,mode) - bitsize - bitnum;
-
   /* Now BITNUM is always the distance between the field's lsb and that of OP0.
      We have reduced the big-endian case to the little-endian case.  */
   if (reverse)
@@ -1010,9 +1015,7 @@ static rtx extract_fixed_bit_field_1 (MtcsExpmed *self,machine_mode tmode, rtx o
   /* To extract a signed bit-field, first shift its msb to the msb of the word,
      then arithmetic-shift its lsb to the lsb of the word.  */
   op0 = mtcs_explow_force_reg/*!force_reg*/(mtcsExplow,mode, op0);
-
   /* Find the narrowest integer mode that contains the field.  */
-
   opt_scalar_int_mode mode_iter;
   MTCS_FOR_EACH_MODE_IN_CLASS (mtcsMode,mode_iter, MODE_INT)
     if (mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,mode_iter.require ()) >= bitsize + bitnum)
@@ -1020,7 +1023,6 @@ static rtx extract_fixed_bit_field_1 (MtcsExpmed *self,machine_mode tmode, rtx o
 
   mode = mode_iter.require ();
   op0 = mtcs_expr_convert_to_mode/*!convert_to_mode*/(mtcsExpr,mode, op0, 0);
-
   if (mode != tmode)
     target = 0;
 
@@ -1053,22 +1055,22 @@ static rtx extract_fixed_bit_field (MtcsExpmed *self,machine_mode tmode, rtx op0
              unsigned HOST_WIDE_INT bitnum, rtx target,
              int unsignedp, bool reverse)
 {
-  MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
-  MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
-  MtcsRTL *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsRTL *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
 
-  scalar_int_mode mode;
-  if (MEM_P (op0)){
+   scalar_int_mode mode;
+   if (MEM_P (op0)){
       if (!mtcs_mode_get_best_mode/*!get_best_mode*/(mtcsMode,bitsize, bitnum, 0, 0,
-              mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL,op0),BITS_PER_WORD, MEM_VOLATILE_P (op0), &mode))
-        /* The only way this should occur is if the field spans word
-           boundaries.  */
-        return extract_split_bit_field(self,op0, op0_mode, bitsize, bitnum,unsignedp, reverse);
+            mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL,op0),BITS_PER_WORD, MEM_VOLATILE_P (op0), &mode))
+      /* The only way this should occur is if the field spans word
+      boundaries.  */
+         return extract_split_bit_field(self,op0, op0_mode, bitsize, bitnum,unsignedp, reverse);
       op0 = narrow_bit_field_mem(self,op0, mode, bitsize, bitnum, &bitnum);
-  }else
-    mode = op0_mode.require ();
+   }else
+      mode = op0_mode.require ();
 
-  return extract_fixed_bit_field_1(self,tmode, op0, mode, bitsize, bitnum,target, unsignedp, reverse);
+   return extract_fixed_bit_field_1(self,tmode, op0, mode, bitsize, bitnum,target, unsignedp, reverse);
 }
 
 
@@ -1113,6 +1115,7 @@ static rtx extract_bit_field_1 (MtcsExpmed *self,rtx str_rtx, poly_uint64 bitsiz
       /* We're trying to extract a full register from itself.  */
       return op0;
   }
+
   /* First try to check for vector from vector extractions.  */
   if (mtcs_mode_is_vector_p(mtcsMode,GET_MODE (op0))
       && !MEM_P (op0)
@@ -1155,6 +1158,7 @@ static rtx extract_bit_field_1 (MtcsExpmed *self,rtx str_rtx, poly_uint64 bitsiz
           }
       }
   }
+
   /* See if we can get a better vector mode before extracting.  */
   if (mtcs_mode_is_vector_p(mtcsMode,GET_MODE (op0))
       && !MEM_P (op0) && mtcs_mode_get_inner(mtcsMode,GET_MODE (op0)) != tmode){
@@ -1184,6 +1188,7 @@ static rtx extract_bit_field_1 (MtcsExpmed *self,rtx str_rtx, poly_uint64 bitsiz
       if (new_mode != VOIDmode)
         op0 = gen_lowpart (new_mode, op0);
   }
+
   /* Use vec_extract patterns for extracting parts of vectors whenever
      available.  If that fails, see whether the current modes and bitregion
      give a natural subreg.  */
@@ -1219,6 +1224,7 @@ static rtx extract_bit_field_1 (MtcsExpmed *self,rtx str_rtx, poly_uint64 bitsiz
             return sub;
       }
   }
+
   /* Make sure we are playing with integral modes.  Pun with subregs
      if we aren't.  */
   opt_scalar_int_mode op0_mode = mtcs_mode_int_mode_for_mode/*!int_mode_for_mode*/(mtcsMode,GET_MODE (op0));
@@ -1281,6 +1287,7 @@ static rtx extract_bit_field_1 (MtcsExpmed *self,rtx str_rtx, poly_uint64 bitsiz
       op0 = mtcs_rtl_adjust_bitfield_address_size/*!adjust_bitfield_address_size*/(mtcsRTL,op0, mtcsMode->modes.M_BLKmode, bytenum, bytesize);
       op0_mode = opt_scalar_int_mode ();
   }
+
   /* It's possible we'll need to handle other cases here for
      polynomial bitnum and bitsize.  */
   /* From here on we need to be looking at a fixed-size insertion.  */
@@ -5356,7 +5363,6 @@ void mtcs_expmed_init_expmed (MtcsExpmed *self)
   }else
       mtcs_expmed_set_alg_hash_used_p (self,true);
 
-  n_debug("mtcsexpmed.c init_expmed 33\n");
   mtcs_func_default_rtl_profile/*!default_rtl_profile ()*/(mtcsFunc);
 
   ggc_free (all.trunc);
@@ -5973,48 +5979,50 @@ void mtcs_expmed_store_bit_field (MtcsExpmed *self,rtx str_rtx, poly_uint64 bits
 rtx mtcs_expmed_extract_bit_field (MtcsExpmed *self,rtx str_rtx, poly_uint64 bitsize, poly_uint64 bitnum,
            int unsignedp, rtx target, machine_mode mode,machine_mode tmode, bool reverse, rtx *alt_rtl)
 {
+   MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
+   MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
+   MtcsExplow *mtcsExplow=mtcs_target_get_explow(mtcsTarget);
+   MtcsRTL *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
 
-  MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
-  MtcsTarget *mtcsTarget=(MtcsTarget *)mtcsMode->target;
-  MtcsExplow *mtcsExplow=mtcs_target_get_explow(mtcsTarget);
-  MtcsRTL *mtcsRTL=mtcs_target_get_rtl(mtcsTarget);
+   machine_mode mode1;
+   /* Handle -fstrict-volatile-bitfields in the cases where it applies.  */
+   if (maybe_ne(mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,GET_MODE (str_rtx)), 0))
+      mode1 = GET_MODE (str_rtx);
+   else if (target && maybe_ne (mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,GET_MODE (target)), 0))
+      mode1 = GET_MODE (target);
+   else
+      mode1 = tmode;
 
-  machine_mode mode1;
 
-  /* Handle -fstrict-volatile-bitfields in the cases where it applies.  */
-  if (maybe_ne(mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,GET_MODE (str_rtx)), 0))
-    mode1 = GET_MODE (str_rtx);
-  else if (target && maybe_ne (mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,GET_MODE (target)), 0))
-    mode1 = GET_MODE (target);
-  else
-    mode1 = tmode;
 
-  unsigned HOST_WIDE_INT ibitsize, ibitnum;
-  scalar_int_mode int_mode;
-  if (bitsize.is_constant (&ibitsize)
-      && bitnum.is_constant (&ibitnum)
-      && mtcs_mode_is_a <scalar_int_mode>(mtcsMode,mode1, &int_mode)
-      && strict_volatile_bitfield_p(self,str_rtx, ibitsize, ibitnum,int_mode, 0, 0)){
+   unsigned HOST_WIDE_INT ibitsize, ibitnum;
+   scalar_int_mode int_mode;
+   if (bitsize.is_constant (&ibitsize)
+   && bitnum.is_constant (&ibitnum)
+   && mtcs_mode_is_a <scalar_int_mode>(mtcsMode,mode1, &int_mode)
+   && strict_volatile_bitfield_p(self,str_rtx, ibitsize, ibitnum,int_mode, 0, 0)){
       /* Extraction of a full INT_MODE value can be done with a simple load.
-     We know here that the field can be accessed with one single
-     instruction.  For targets that support unaligned memory,
-     an unaligned access may be necessary.  */
+      We know here that the field can be accessed with one single
+      instruction.  For targets that support unaligned memory,
+      an unaligned access may be necessary.  */
       if (ibitsize == mtcs_mode_get_bitsize(mtcsMode,int_mode)){
-          rtx result = mtcs_rtl_adjust_bitfield_address/*!adjust_bitfield_address*/(mtcsRTL,str_rtx, int_mode,ibitnum / BITS_PER_UNIT);
-          if (reverse)
+         rtx result = mtcs_rtl_adjust_bitfield_address/*!adjust_bitfield_address*/(mtcsRTL,
+                           str_rtx, int_mode,ibitnum / BITS_PER_UNIT);
+         if (reverse)
             result = mtcs_expmed_flip_storage_order/*!flip_storage_order*/(self,int_mode, result);
-          gcc_assert (ibitnum % BITS_PER_UNIT == 0);
-          return convert_extracted_bit_field(self,result, mode, tmode, unsignedp);
+         gcc_assert (ibitnum % BITS_PER_UNIT == 0);
+         return convert_extracted_bit_field(self,result, mode, tmode, unsignedp);
       }
 
-      str_rtx = narrow_bit_field_mem(self,str_rtx, int_mode, ibitsize, ibitnum,
-                      &ibitnum);
+      str_rtx = narrow_bit_field_mem(self,str_rtx, int_mode, ibitsize, ibitnum,&ibitnum);
       gcc_assert (ibitnum + ibitsize <= mtcs_mode_get_bitsize/*GET_MODE_BITSIZE*/(mtcsMode,int_mode));
       str_rtx = mtcs_explow_copy_to_reg/*!copy_to_reg*/(mtcsExplow,str_rtx);
-      return extract_bit_field_1(self,str_rtx, ibitsize, ibitnum, unsignedp,target, mode, tmode, reverse, true, alt_rtl);
-  }
+      return extract_bit_field_1(self,str_rtx, ibitsize, ibitnum,
+            unsignedp,target, mode, tmode, reverse, true, alt_rtl);
+   }
 
-  return extract_bit_field_1(self,str_rtx, bitsize, bitnum, unsignedp,target, mode, tmode, reverse, true, alt_rtl);
+   return extract_bit_field_1(self,str_rtx, bitsize, bitnum,
+         unsignedp,target, mode, tmode, reverse, true, alt_rtl);
 }
 
 

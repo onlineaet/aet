@@ -74,6 +74,10 @@ class loop *mtcs_cfg_get_loop_copy (MtcsCfg *self,class loop *loop);
 //原型 scale_strictly_dominated_blocks cfg.h cfg.cc
 void mtcs_cfg_scale_strictly_dominated_blocks (MtcsCfg *self,basic_block bb,
              profile_count num, profile_count den);
+//原型 make_eh_dispatch_edges tree-eh.h tree-eh.cc
+bool mtcs_cfg_make_eh_dispatch_edges (MtcsCfg *self,geh_dispatch *stmt);
+//原型 make_eh_edge tree-eh.h tree-eh.cc
+edge mtcs_cfg_make_eh_edge (MtcsCfg *self,gimple *stmt);
 
 #endif
 

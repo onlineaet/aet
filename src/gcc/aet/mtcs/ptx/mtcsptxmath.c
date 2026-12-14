@@ -480,6 +480,44 @@ const char *mtcs_ptx_math_get_replace_funcname(MtcsPtxMath *self,const char *ori
    return newName;
 }
 
+/**
+ * 是不是从库里取出的函数名
+ * origName = expf
+ * newName = __nv_expf
+ */
+nboolean mtcs_ptx_math_is_map_name(MtcsPtxMath *self,char *origName,char *newName)
+{
+   if(self->funcNameHash==NULL)
+      return FALSE;
+   char *name= n_hash_table_lookup(self->funcNameHash,origName);
+   return name && !strcmp(name,newName);
+}
+
+void mtcs_ptx_math_replace_return(MtcsPtxMath *self,char *funcName,NString *returnTypeStr)
+{
+   //通过函数名找到声明
+   NHashTableIter iter;
+   npointer key, value;
+   n_hash_table_iter_init(&iter, self->funcNameHash);
+   nboolean find = FALSE;
+   while (n_hash_table_iter_next(&iter, &key, &value)) {
+      char *fn = (char *)value;
+      if(!strcmp(fn,funcName)){
+         find = TRUE;
+         break;
+      }
+   }
+   if(find){
+      //getReturnType(char *fn)
+      char *patten[2]={".param .f32",".param.f32"};
+      char *replace = ".param.b32";
+      int i;
+      for(i=0;i<2;i++)
+         if(n_string_indexof(returnTypeStr,patten[i])>=0)
+            n_string_replace (returnTypeStr ,patten[i],replace,-1);
+   }
+}
+
 static void mtcsPtxMathInit(MtcsPtxMath *self)
 {
    self->funcNameHash=NULL;

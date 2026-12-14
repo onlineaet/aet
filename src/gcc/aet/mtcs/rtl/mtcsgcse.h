@@ -262,6 +262,9 @@ rtx_insn * mtcs_gcse_prepare_copy_insn (MtcsGcse *self,rtx reg, rtx exp);
 bool mtcs_gcse_gcse_or_cprop_is_too_expensive (MtcsGcse *self,const char *pass);
 //原型 gcse_cc_finalize gcse.h gcse.cc
 void mtcs_gcse_cc_finalize (MtcsGcse *self);
+//原型 compute_transp gcse-common.h gcse-common.cc
+void mtcs_gcse_compute_transp (MtcsGcse *self,const_rtx x, int indx, sbitmap *bmap,
+      bitmap blocks_with_calls,  bitmap modify_mem_list_set, vec<modify_pair> *canon_modify_mem_list);
 
 //原型 NEXT_PASS (pass_rtl_pre, 1); RTL_PASS gcse.cc rtl pre  y 有条件执行 optimize > 0 && flag_gcse...
 typedef struct _MtcsPassRtlPre MtcsPassRtlPre;

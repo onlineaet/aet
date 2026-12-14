@@ -51,6 +51,7 @@ struct _MtcsPtxOutput
 {
     MtcsOutput parent;
     NString *debugFileStr;
+    nboolean changeSIToSF;
 };
 
 MtcsPtxOutput     *mtcs_ptx_output_new(MtcsMode *mtcsMode);

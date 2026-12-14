@@ -40,25 +40,27 @@ struct _SuperCall
    //调用super$->xxx 可能出错，应为funcAddress元素可能是空的。调用点的信息，在对象初始化时检查。
    NHashTable *recordErrorTable;
    NPtrArray *parentDeviceDeclArray;
+   //需要二次编译
+   struct{
+      char *sysName[50];//类名
+      int   count;
+      char *cFile;
+      char *oFile;
+   }recordData;
+   char *allFuncTable;
 };
 
 SuperCall *super_call_new();
 tree       super_call_parser_at_postfix_expression(SuperCall *self,ClassName *className);
 //第三版
-tree       super_call_replace_super_call(SuperCall *self,location_t expr_loc,tree exprValue,ClassFunc *func);
-char      *super_call_create_func_codes(SuperCall *self,ClassName *className);
-//创建函数声明
-//void debug_AClass_init_global_super_data_1_debug_AClass(unsigned long *addr,char **names,unsigned long **parentAddr,char ***parentNames)
-void       super_call_create_init_func_decl(SuperCall *self,location_t loc,ClassName *className);
-/**
- * 变量vardecl的名字是不是 _TFirst_parent__superFuncAddressArray
- */
-nboolean   super_call_is_parent_func_addr_var(SuperCall *self,tree vardecl,ClassName *className);
-tree       super_call_get_parent_kernel_name_var(SuperCall *self,ClassName *className);
-
-nboolean   super_call_valid_mtcs_parent_super_call_var_name(char *varName);
-//获取_TSecond_parent__superFuncAddressArray变量
-tree       super_call_get_parent_device_decl(SuperCall *self,char *sysName);
+tree       super_call_replace_super_call(SuperCall *self,location_t expr_loc,vec<tree, va_gc> *exprlist,ClassFunc *func);
+char      *super_call_get_save(SuperCall *self);
+//在middlefile.c调用保存在xxx.collect.o中生成的super调用生成的父类信赖类及cfile.ofile
+NPtrArray *super_call_create_array(char *buffer);
+void       super_call_create_second_compile_file(NPtrArray **arrays,int aLen,
+               int infoPos,char *aegprogs,char *objectRootPath);
+int        super_call_get_seond_compile_file (char *objectRootPath,char **ret);
+void       super_call_rewrite_second_compile_file (char *objectRootPath,char **newFiles,int count);
 
 #endif
 

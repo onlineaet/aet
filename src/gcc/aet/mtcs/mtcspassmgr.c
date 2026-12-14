@@ -498,7 +498,7 @@ static void execute_function_todo (function *fn, void *userData)
       n_debug("mtcspassmgr.c execute_function_todo 22 flags & TODO_update_ssa_any\n");
       update_ssa (flags & TODO_update_ssa_any);
    }
-   n_debug("mtcspassmgr.c execute_function_todo 11xxx flags & TODO_cleanup_cfg \n");
+  // n_debug("mtcspassmgr.c execute_function_todo 11xxx flags & TODO_cleanup_cfg \n");
    //testprint(pass,cfun);
 
    gcc_assert (!need_ssa_update_p (fn));
@@ -512,7 +512,7 @@ static void execute_function_todo (function *fn, void *userData)
       n_debug("mtcspassmgr.c execute_function_todo 44  execute_update_addresses_taken ();\n");
       execute_update_addresses_taken ();
    }
-   n_debug("mtcspassmgr.c execute_function_todo 11yyy flags & TODO_cleanup_cfg \n");
+  //n_debug("mtcspassmgr.c execute_function_todo 11yyy flags & TODO_cleanup_cfg \n");
    //testprint(pass,cfun);
    if (flags & TODO_remove_unused_locals){
       n_debug("mtcspassmgr.c execute_function_todo 55  remove_unused_locals ();\n");
@@ -522,7 +522,7 @@ static void execute_function_todo (function *fn, void *userData)
       n_debug("mtcspassmgr.c execute_function_todo 66  remove_unused_locals ();\n");
       cgraph_edge::rebuild_edges ();
    }
-   n_debug("mtcspassmgr.c execute_function_todo 11www flags & TODO_cleanup_cfg \n");
+   //n_debug("mtcspassmgr.c execute_function_todo 11www flags & TODO_cleanup_cfg \n");
    //testprint(pass,cfun);
    gcc_assert (dom_info_state (fn, CDI_POST_DOMINATORS) == DOM_NONE);
    //n_debug("mtcspassmgr.c execute_function_todo 77\n");
@@ -701,7 +701,7 @@ bool mtcs_pass_mgr_execute_one_pass (MtcsPassMgr *self,MtcsPass *pass)
    User controls the value of the gate through the parameter "gate_status". */
    gate_status = mtcs_pass_gate(pass,cfun);/*!pass->gate (cfun);*/
    gate_status = override_gate_status (self,pass, current_function_decl, gate_status);
-   n_debug("mtcspassmgr.c mtcs_pass_gate type:%d name:%s %p gate_status:%d\n",pass->type,pass->name,pass,gate_status);
+   //n_debug("mtcspassmgr.c mtcs_pass_gate type:%d name:%s %p gate_status:%d\n",pass->type,pass->name,pass,gate_status);
 
    /* Override gate with plugin.  */
    // invoke_plugin_callbacks (PLUGIN_OVERRIDE_GATE, &gate_status);
@@ -738,8 +738,8 @@ bool mtcs_pass_mgr_execute_one_pass (MtcsPassMgr *self,MtcsPass *pass)
    /* Run pre-pass verification.  */
    execute_todo(self,pass->todo_flags_start);
    if (mtcsOptionsItem->x_flag_checking){
-      n_debug("mtcspassmgr.c execute_one_pass 22 do_per_function type:%d name:%s func:%s properties_required:%d\n",
-      pass->type,pass->name,current_function_name(),pass->properties_required);
+      //n_debug("mtcspassmgr.c execute_one_pass 22 do_per_function type:%d name:%s func:%s properties_required:%d\n",
+     // pass->type,pass->name,current_function_name(),pass->properties_required);
       do_per_function(self,verify_curr_properties,(void *)(size_t)pass->properties_required);
    }
    n_debug("mtcspassmgr.c execute_one_pass 33 开始 type:%d name:%s reg_chain:%p\n",
@@ -753,7 +753,7 @@ bool mtcs_pass_mgr_execute_one_pass (MtcsPassMgr *self,MtcsPass *pass)
 
    if (todo_after & TODO_discard_function){
       //pass_fini_dump_file (pass);
-      n_debug("mtcspassmgr.c execute_one_pass 55 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
+      //n_debug("mtcspassmgr.c execute_one_pass 55 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
       gcc_assert (cfun);
       /* As cgraph_node::release_body expects release dominators info,
       we have to release it.  */
@@ -782,15 +782,15 @@ bool mtcs_pass_mgr_execute_one_pass (MtcsPassMgr *self,MtcsPass *pass)
       n_debug("mtcspassmgr.c execute_one_pass 77 返回 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
       return true;
    }
-   n_debug("mtcspassmgr.c execute_one_pass 88 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
+  // n_debug("mtcspassmgr.c execute_one_pass 88 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
 
    do_per_function(self,clear_last_verified, NULL);
    do_per_function(self,update_properties_after_pass, pass);
-   n_debug("mtcspassmgr.c execute_one_pass 99 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
+  // n_debug("mtcspassmgr.c execute_one_pass 99 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
 
    /* Run post-pass cleanup and verification.  */
    execute_todo(self,todo_after | pass->todo_flags_finish | TODO_verify_il);
-   n_debug("mtcspassmgr.c execute_one_pass 100 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
+  // n_debug("mtcspassmgr.c execute_one_pass 100 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
 
    if (mtcsOptionsItem->x_profile_report){
       /* IPA passes are accounted at transform time.  */
@@ -803,7 +803,7 @@ bool mtcs_pass_mgr_execute_one_pass (MtcsPassMgr *self,MtcsPass *pass)
          account_profile (self,pass->static_pass_number, true);
       }
    }
-   n_debug("mtcspassmgr.c execute_one_pass 101 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
+   //n_debug("mtcspassmgr.c execute_one_pass 101 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
 
    verify_interpass_invariants ();
    if (pass->type == IPA_PASS  && pass->function_transform){
@@ -819,7 +819,7 @@ bool mtcs_pass_mgr_execute_one_pass (MtcsPassMgr *self,MtcsPass *pass)
    }else if (dump_file)
       do_per_function(self,execute_function_dump, pass);
 
-   n_debug("mtcspassmgr.c execute_one_pass 103 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
+  // n_debug("mtcspassmgr.c execute_one_pass 103 type:%d name:%s func:%s\n",pass->type,pass->name,current_function_name());
 
    if (!current_function_decl)
       symtab->process_new_functions ();

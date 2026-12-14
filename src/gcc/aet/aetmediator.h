@@ -41,11 +41,6 @@ struct _AetMediator{
 struct _AetMediatorUser{
    AetMediator *mediator;
    void     (*astEnd)    (AetMediatorUser *self,nboolean haveMtcs);   //语法分析树完成时通知mtcscompile
-   /**
-    * 获取声明_TSecond_parent__superDeviceAddressArray
-    * 由于mtcsparser不能调用lookup_name,所以通过中介获得。
-    */
-   tree     (*getParentDeviceArrayDecl) (AetMediatorUser *self,char *sysName);
    int      (*getPromoteDeclId)(AetMediatorUser *self,nuint64 hostDeclAddress);
    void     (*addLinkFunc)(AetMediatorUser *self,const char *linkFuncNames,int version,int isa,const char *platName);
    char    *(*getComputeVersion)(AetMediatorUser *self,char *platName,int version,int isa);
@@ -54,6 +49,8 @@ struct _AetMediatorUser{
    void     (*writeNote)(AetMediatorUser *self);
    //向ast请求，查找mic中的函数，可以被替换为新的mii函数
    tree     (*getMIIFunction)(AetMediatorUser *self,tree micFndecl);
+   int      (*getDeclInfo) (AetMediatorUser *self,tree decl,nboolean *isDevice,nboolean *isInitMethod);
+   int      (*isArtificialCleanup)(AetMediatorUser *self,tree call,tree parm,tree *unref,tree *var);
 
 };
 
@@ -64,14 +61,15 @@ void         aet_mediator_ast_end(AetMediator *self,nboolean haveMtcs,AetMediato
  * 获取mtcs虚拟硬件架构。
  * 如果MtcsCompile还未创建，调用 aet_mediator_create_compile 创建
  */
-char        *aet_mediator_get_compute_version(AetMediator *self,char *platName,int version,int isa,AetMediatorUser *send);
-char        *aet_mediator_get_asm_var_name(AetMediator *self,char *platName,int version,int isa,char *fileName,AetMediatorUser *send);
+char        *aet_mediator_get_compute_version(AetMediator *self,
+                     char *platName,int version,int isa,AetMediatorUser *send);
+char        *aet_mediator_get_asm_var_name(AetMediator *self,
+                     char *platName,int version,int isa,char *fileName,AetMediatorUser *send);
 
 //tree         aet_mediator_get_unit3_constructor(AetMediator *self,AetMediatorUser *send);
-//根据 decl 获取 decl 对应的 id 局部变量提升到全局后，在mtcsparser中生成一个id号，以便汇编是降级为局部变量
+//根据 decl 获取 decl 对应的 id 局部变量提升到全局后，在mtcsparser中生成一个id号，以便汇编时降级为局部变量
 //decl 是主机的decl 存在 MtcsVarNode中。MtcsVarNode 存在 MtcsVar 的 varArray 中。
 int          aet_mediator_get_promote_decl_id(AetMediator *self,nuint64 hostDeclAddress,AetMediatorUser *send);
-tree         aet_mediator_get_parent_device_array_decl(AetMediator *self,char *sysName,AetMediatorUser *send);
 void         aet_mediator_add_link_func(AetMediator *self,const char *linkFuncNames,
                      int version,int isa,const char *platName,AetMediatorUser *send);
 //mtcs获取.o文件路径
@@ -79,5 +77,11 @@ char        *aet_mediator_get_object_file(AetMediator *self,AetMediatorUser *sen
 nboolean     aet_mediator_create_compile();//由mtcscompile实现
 void         aet_mediator_write_note(AetMediator *self,AetMediatorUser *send);
 tree         aet_mediator_get_mii_function(AetMediator *self,tree micFndecl,AetMediatorUser *send);
+int          aet_mediator_get_decl_info(AetMediator *self,tree decl,
+                  nboolean *isDevice,nboolean *isInitMethod,AetMediatorUser *send);
+//是不是主机的人工加入的cleanup
+int          aet_mediator_is_artificial_cleanup(AetMediator *self,tree call,tree parm,
+                  tree *unref,tree *var,AetMediatorUser *send);
+
 
 #endif /* ! __GCC_AET_MICRO_H__ */

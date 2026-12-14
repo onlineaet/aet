@@ -78,7 +78,6 @@ static struct c_arg_info *createParam (c_parser *parser, char *className)
 {
    struct c_declspecs *specs;
    push_scope ();
-
    specs = build_null_declspecs ();
    struct c_typespec t;
    t.kind = ctsk_typedef;
@@ -120,49 +119,25 @@ static struct c_arg_info *createParam (c_parser *parser, char *className)
    return args;
 }
 
-/**
- * 把 ~Abc( 重整为 void ~Abc(
- */
-static void rearrangeFinalize(c_parser *parser,ClassName *className)
-{
-   int tokenCount=parser->tokens_avail;
-   location_t  loc = c_parser_peek_token(parser)->location;
-   if(tokenCount+2>AET_MAX_TOKEN){
-		 error("token太多了");
-		 return;
-   }
-   int i;
-   for(i=tokenCount;i>0;i--){
-		aet_utils_copy_token(&parser->tokens[i-1],&parser->tokens[i-1+2]);
-   }
-   aet_utils_create_void_token(&parser->tokens[0],loc);
-   char finalizeName[255];
-   aet_utils_create_finalize_name(className->userName,finalizeName);
-   aet_utils_create_token(&parser->tokens[1],CPP_NAME,finalizeName,strlen(finalizeName));
-   parser->tokens_avail=tokenCount+2;
-   aet_print_token_in_parser("class_finalize rearrangeFinalize className ---- %s finalize:%s",className->userName,finalizeName);
-}
-
-
 static nboolean  haveFieldOrDefine(ClassFinalize *self,ClassName *className,nboolean field)
 {
-   NPtrArray *array=func_mgr_get_funcs(func_mgr_get(),className);
-   if(array==NULL)
+   ClassFunc *func = func_mgr_get_finalize(func_mgr_get(),className);
+   if(!func)
       return FALSE;
    char temp[255];
    aet_utils_create_finalize_name(className->userName,temp);
-   int i;
-   for(i=0;i<array->len;i++){
-      ClassFunc *item=(ClassFunc *)n_ptr_array_index(array,i);
-      if(strcmp(item->orgiName,temp)==0 && aet_utils_valid_tree(field?item->fieldDecl:item->fromImplDefine)){
-         return TRUE;
-      }
-   }
-   return FALSE;
+   gcc_assert(strcmp(temp,func->orgiName)==0);
+   return aet_utils_valid_tree(field?func->fieldDecl:func->fromImplDefine);
 }
 
-static tree createUnrefOrFinalizeDecl(ClassFinalize *self,ClassName *className,tree structType,nboolean isUnref)
+/**
+ * 手动创建析构函数，需要判断要不要加入 __device__ __host__
+ * 加入的依据是，如果有__device__构造函数，就加入。
+ */
+static ClassFunc *createUnrefOrFinalizeDecl(ClassFinalize *self,ClassName *className,tree structType,char *funcName)
 {
+   ClassInfo *classInfo = class_mgr_get_class_info(class_mgr_get(),className->sysName);
+   location_t loc = classInfo->declLoc;
    c_parser *parser=self->parser->parser;
    struct c_declspecs *specs;
    specs = build_null_declspecs ();
@@ -172,21 +147,15 @@ static tree createUnrefOrFinalizeDecl(ClassFinalize *self,ClassName *className,t
    t.spec = value;
    t.expr = NULL_TREE;
    t.expr_const_operands = true;
-   c_token *token = c_parser_peek_token (parser);//随便找一个位置
-   declspecs_add_type (token->location, specs, t);
+   declspecs_add_type (loc, specs, t);
    finish_declspecs (specs);
    tree prefix_attrs = specs->attrs;
    tree all_prefix_attrs = prefix_attrs;
    specs->attrs = NULL_TREE;
    struct c_declspecs *quals_attrs = build_null_declspecs ();
-   char funcName[255];
-   if(isUnref)
-      aet_utils_create_unref_name(className->userName,funcName);
-   else
-      aet_utils_create_finalize_name(className->userName,funcName);
    value=aet_utils_create_ident(funcName);
    struct c_declarator *funcsDeclarator= build_id_declarator (value);
-   funcsDeclarator->id_loc = c_parser_peek_token (parser)->location;
+   funcsDeclarator->id_loc = loc;
    struct c_declarator *pointer=make_pointer_declarator (quals_attrs, funcsDeclarator);
    struct c_arg_info *args=createParam(parser,className->sysName);
    struct c_declarator *fundecl = build_function_declarator (args, pointer);
@@ -200,9 +169,11 @@ static tree createUnrefOrFinalizeDecl(ClassFinalize *self,ClassName *className,t
    TREE_USED(d) = 1;
    DECL_CHAIN (d) = decls;
    decls = d;
-   if(newFunc && errInfo==0)
+   if(newFunc && errInfo==0){
+      class_func_set_premession(newFunc,CLASS_PERMISSION_PUBLIC);
       class_func_set_decl(newFunc,d,STRUCT_DECL);
-   return decls;
+   }
+   return newFunc;
 }
 
 nboolean  class_finalize_have_field(ClassFinalize *self,ClassName *className)
@@ -215,73 +186,117 @@ nboolean   class_finalize_have_define(ClassFinalize *self,ClassName *className)
 	return haveFieldOrDefine(self,className,FALSE);
 }
 
-
+/**
+ * 创建析构函数声明
+ * 如果有主机有设备构造函数析构函数被 __host__ __device__ 修饰。
+ * 如果类中有设备构造函数 __device__ 修饰。
+ */
 tree class_finalize_create_finalize_decl(ClassFinalize *self,ClassName *className,tree structType)
 {
-	return createUnrefOrFinalizeDecl(self,className,structType,FALSE);
+   char funcName[255];
+   aet_utils_create_finalize_name(className->userName,funcName);
+	ClassFunc *newFunc =  createUnrefOrFinalizeDecl(self,className,structType,funcName);
+	tree decl = newFunc->fieldDecl;
+   //如果有设备构造函数，把析构函数改为 __device__ __host__类型
+   if(func_mgr_have_device_constructor(func_mgr_get(),className)){
+      //printf("设析构函数的mtcs类型 :%s newFunc:%p funcName:%s\n",className->sysName,newFunc,funcName);
+      class_func_set_mtcs(newFunc,TRUE);
+      class_func_set_mtcs_type(newFunc,MTCS_FUNC_DEVICE);
+      DECL_ATTRIBUTES (decl) = tree_cons (get_identifier (MTCS_DEVICE_STR),NULL_TREE, DECL_ATTRIBUTES (decl));
+      if(func_mgr_have_host_constructor(func_mgr_get(),className)){
+         class_func_set_mtcs_type(newFunc,MTCS_FUNC_DEVICE_HOST);
+         DECL_ATTRIBUTES (decl) = tree_cons (get_identifier (MTCS_HOST_STR),NULL_TREE, DECL_ATTRIBUTES (decl));
+      }
+   }
+   return decl;
 }
 
 tree class_finalize_create_unref_decl(ClassFinalize *self,ClassName *className,tree structType)
 {
-	return createUnrefOrFinalizeDecl(self,className,structType,TRUE);
+   char funcName[255];
+   aet_utils_create_unref_name(className->userName,funcName);
+   ClassFunc *newFunc =  createUnrefOrFinalizeDecl(self,className,structType,funcName);
+   tree decl = newFunc->fieldDecl;
+   return decl;
 }
 
-static void fillReleaseCodes(ClassFinalize *self,ClassName *className,NString *codes)
+tree class_finalize_create_unref_decl_for_device(ClassFinalize *self,ClassName *className,tree structType)
 {
-   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
-   if(info!=NULL){
-	   char funcName[255];
-	   aet_utils_create_finalize_name(className->userName,funcName);
-	   n_string_append_printf(codes,"\t((%s *)self)->%s();\n",className->sysName,funcName);
-	   fillReleaseCodes(self,&info->parentName,codes);
-   }
+   char funcName[255];
+   aet_utils_create_unref_name_for_device(className->userName,funcName);
+   ClassFunc *newFunc =  createUnrefOrFinalizeDecl(self,className,structType,funcName);
+   tree decl = newFunc->fieldDecl;
+   class_func_set_mtcs(newFunc,TRUE);
+   class_func_set_mtcs_type(newFunc,MTCS_FUNC_DEVICE);
+   class_func_set_premession(newFunc,CLASS_PERMISSION_PUBLIC);
+   DECL_ATTRIBUTES (decl) = tree_cons (get_identifier (MTCS_DEVICE_STR),NULL_TREE, DECL_ATTRIBUTES (decl));
+   return decl;
 }
 
-nboolean  class_finalize_build_unref_define(ClassFinalize *self,location_t loc,ClassName *className)
+/**
+ * 生成主机类的unref代码，如果析构函数是设备类型，报错。
+ */
+void class_finalize_build_unref_define(ClassFinalize *self,location_t loc,ClassName *className,NString *codes)
 {
-   NString *codes=n_string_new("");
    char funcName[255];
    aet_utils_create_unref_name(className->userName,funcName);
    n_string_append_printf(codes,"void %s()\n",funcName);
    n_string_append(codes,"{\n");
-   fillReleaseCodes(self,className,codes);
+  // n_string_append_printf(codes,"fprintf(stderr,\"unref--- %s\\n\");\n",className->sysName);
+   ClassInfo *infos[10];
+   //获取从本类到AObject的类数组
+   int count = class_mgr_get_class_info_desc(class_mgr_get(),className,infos);
+   int i;
+   for(i=0;i<count;i++){
+      char funcName[255];
+      aet_utils_create_finalize_name(infos[i]->className.userName,funcName);
+      ClassFunc *cf = func_mgr_get_finalize(func_mgr_get(),&infos[i]->className);
+      if(class_func_is_mtcs(cf) && !class_func_is_host(cf)){
+        // error_at(DECL_SOURCE_LOCATION(cf->fieldDecl),"析构函数不是主机类型的。");
+         n_warning("析构函数不是主机类型的。%s\n",infos[i]->className.userName);
+         continue;
+      }
+      n_string_append_printf(codes,"\t((%s *)self)->%s();\n",infos[i]->className.sysName,funcName);
+   }
    n_string_append(codes,"}\n");
-   n_string_append(codes,";\n");//只有加一个分号才不会出错.
-   n_debug("重要的方法源代码:\n%s\n",codes->str);
-   aet_utils_add_token_with_location(parse_in,codes->str,strlen(codes->str),loc);
-   n_string_free(codes,FALSE);
-   return TRUE;
 }
 
-void  class_finalize_build_finalize_define(ClassFinalize *self,ClassName *className)
+/**
+ * 创建类中的unref函数
+ */
+void class_finalize_build_unref_define_for_device(ClassFinalize *self,location_t loc,
+      ClassName *className,NString *codes)
 {
-   c_parser *parser=self->parser->parser;
-   int tokenCount=parser->tokens_avail;
-   location_t  loc = c_parser_peek_token(parser)->location;
-   if(tokenCount+6>AET_MAX_TOKEN){
-	 error("token太多了");
-	 return ;
+   if(func_mgr_have_device_constructor(func_mgr_get(),className)){
+      char funcName[255];
+      aet_utils_create_unref_name_for_device(className->userName,funcName);
+      n_string_append_printf(codes,"__device__ void %s()\n",funcName);
+      n_string_append(codes,"{\n");
+      //n_string_append_printf(codes,"printf(\"unref---for device %s\\n\");\n",className->sysName);
+      ClassInfo *infos[10];
+      int count = class_mgr_get_class_info_desc(class_mgr_get(),className,infos);
+      int i;
+      for(i=0;i<count-1;i++){
+         ClassFunc *finalizeFunc = func_mgr_get_finalize(func_mgr_get(),&infos[i]->className);
+         if(!class_func_is_device(finalizeFunc)){
+            error_at(infos[i]->declLoc,"%qs 没有声明设备类型的析构函数。\n",infos[i]->className.userName);
+            continue;
+         }
+         char funcName[255];
+         aet_utils_create_finalize_name(infos[i]->className.userName,funcName);
+         n_string_append_printf(codes,"\t((%s *)self)->%s();\n",infos[i]->className.sysName,funcName);
+      }
+      n_string_append(codes,"\tif(self->objectSize!=0){\n");
+      n_string_append_printf(codes,"printf(\"unref---for device 堆内存%s\\n\");\n",className->sysName);
+      n_string_append(codes,"\t\tfree((void*)self);\n");
+      n_string_append(codes,"\t}\n");
+      n_string_append(codes,"}\n");
    }
-   int i;
-   for(i=tokenCount;i>0;i--){
-	  aet_utils_copy_token(&parser->tokens[i-1],&parser->tokens[i-1+6]);
-   }
-   char finalizeName[255];
-   aet_utils_create_finalize_name(className->userName,finalizeName);
-   aet_utils_create_void_token(&parser->tokens[0],loc);
-   aet_utils_create_token(&parser->tokens[1],CPP_NAME,finalizeName,strlen(finalizeName));
-   aet_utils_create_token(&parser->tokens[2],CPP_OPEN_PAREN,"(",1);
-   aet_utils_create_token(&parser->tokens[3],CPP_CLOSE_PAREN,")",1);
-   aet_utils_create_token(&parser->tokens[4],CPP_OPEN_BRACE,"{",1);
-   aet_utils_create_token(&parser->tokens[5],CPP_CLOSE_BRACE,"}",1);
-   parser->tokens_avail=tokenCount+6;
-   aet_print_token_in_parser("class_finalize_build_finalize_define className ---- %s finalize:%s",className->sysName,finalizeName);
 }
 
 static void createFinalize(ClassFinalize *self,location_t loc,ClassName *className,struct c_declspecs *specs)
 {
    c_parser *parser=self->parser->parser;
-
    //说明在~TFirst之前有属性或其它非类型说明符
    if(specs->typespec_word == cts_int && specs->default_int_p){
       specs->typespec_word = cts_void;
@@ -323,7 +338,8 @@ nboolean  class_finalize_parser_by_specs(ClassFinalize *self,ClassName *classNam
    if(c_parser_peek_2nd_token(parser)->type==CPP_NAME){
       const char *str1=IDENTIFIER_POINTER (c_parser_peek_2nd_token(parser)->value);
       if(strcmp(str1,className->sysName)){
-         n_warning("class_finalize_parser_by_specs %s %s\n",str1,className->userName);
+         error_at(c_parser_peek_2nd_token(parser)->location,
+               "析构函数的名称应与类名相同%qs %qs\n",str1,className->userName);
          return FALSE;
       }
       //printf("这里一个释放函数---- %s %s\n",className->userName,className->sysName);
@@ -350,13 +366,30 @@ nboolean  class_finalize_parser_by_specs(ClassFinalize *self,ClassName *classNam
    return FALSE;
 }
 
+void  class_finalize_build_finalize_define(ClassFinalize *self,ClassName *className,NString *codes)
+{
+   char finalizeName[255];
+   aet_utils_create_finalize_name(className->userName,finalizeName);
+   ClassFunc *func = func_mgr_get_finalize(func_mgr_get(),className);
+   gcc_assert(func && strcmp(func->orgiName,finalizeName)==0);
+   if(class_func_is_host(func))
+      n_string_append(codes," __host__ ");
+   if(class_func_is_device(func))
+      n_string_append(codes," __device__ ");
+
+   n_string_append(codes,"void ");
+   n_string_append(codes,finalizeName);
+   n_string_append(codes," ()\n");
+   n_string_append(codes,"{\n");
+   n_string_append(codes,"}\n");
+}
 
 ClassFinalize *class_finalize_new()
 {
-	ClassFinalize *self = n_slice_alloc0 (sizeof(ClassFinalize));
-	classFinalizeFinalize(self);
-	self->parser = aet_parser_get();
-	return self;
+   ClassFinalize *self = n_slice_alloc0 (sizeof(ClassFinalize));
+   classFinalizeFinalize(self);
+   self->parser = aet_parser_get();
+   return self;
 }
 
 

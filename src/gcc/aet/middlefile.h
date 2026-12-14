@@ -27,8 +27,6 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #include "classinfo.h"
 
 
-
-
 typedef struct _MiddleFile MiddleFile;
 /* --- structures --- */
 struct _MiddleFile
@@ -40,8 +38,8 @@ struct _MiddleFile
 MiddleFile  *middle_file_get();
 char        *middle_file_decode(char *value,int size);
 void         middle_file_save_note(MiddleFile *self);
-void         middle_file_collect(MiddleFile *self);
 void         middle_file_delete_collect_file(MiddleFile *self);
+void         middle_file_collect(MiddleFile *self,const char *content);
 
 
 #endif

@@ -216,25 +216,13 @@ void mtcs_copy_device_func_address(void *dest,char *devicePointerVarName,int ele
 {
    unsigned char  platform = (unsigned char)((platformType >> 24) & 0xFF);
    unsigned char  devNum  = (unsigned char)((platformType >> 16) & 0xFF);
-   printf("mtcs_copy_device_func_address devNum:%d platform:%d devicePointerVarName:%s elem:%d\n",devNum,platform,devicePointerVarName,element);
+//   printf("mtcs_copy_device_func_address devNum:%d platform:%d devicePointerVarName:%s elem:%d\n",
+//         devNum,platform,devicePointerVarName,element);
    MtcsProvider *provider=MtcsSystem.getProvider(platform);
    MtcsDevice *device=provider->getDevice(devNum);
    MtcsCompiler *compiler=device->getCompiler();
    MtcsModule *module=compiler->getModule();
    module->copyAddressDToH(dest,devicePointerVarName,element);
-}
-
-void mtcs_copy_device_address_to_super(unsigned long *hostParentDeviceAddress,int count,char *destVarName,int platformType)
-{
-   if(hostParentDeviceAddress==NULL || count==0)
-      return;
-   unsigned char  platform = (unsigned char)((platformType >> 24) & 0xFF);
-   unsigned char  devNum  = (unsigned char)((platformType >> 16) & 0xFF);
-   MtcsProvider *provider=MtcsSystem.getProvider(platform);
-   MtcsDevice *device=provider->getDevice(devNum);
-   MtcsCompiler *compiler=device->getCompiler();
-   MtcsModule *module=compiler->getModule();
-   module->copyAddressDToH(hostParentDeviceAddress,count,destVarName);
 }
 
 static volatile int initLibrary=0;

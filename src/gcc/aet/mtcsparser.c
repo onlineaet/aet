@@ -72,6 +72,7 @@ typedef struct  _PromoteSharedVar
 {
    int id;
    nuint64 hostDeclAddress; //保存指针的数值，因为在mtcscompile中会移走hostDecl
+   tree call;//所在函数
 }PromoteSharedVar;
 
 static tree handle_mtcs_attribute (tree *node, tree name, tree args,int flags, bool *no_add_attrs);
@@ -87,26 +88,6 @@ static int  getPromoteDeclId_cb(AetMediatorUser *user,nuint64 hostDeclAddress)
          return item->id;
    }
    return -1;
-}
-
-static void printAttrs (tree attrs)
-{
-   for (const_tree attr = attrs; attr; attr = TREE_CHAIN (attr)){
-      char *name=IDENTIFIER_POINTER(TREE_PURPOSE (attr));
-      n_debug("mtcsparser.c printAttrs 属性 %s\n",name);
-      aet_print_tree(attr);
-   }
-}
-
-/**
- * 获取声明_TSecond_parent__superDeviceAddressArray
- * 由于mtcsparser不能调用lookup_name,所以通过中介获得。
- */
-static tree  getParentDeviceArrayDecl_cb(AetMediatorUser *user,char *sysName)
-{
-   MtcsParser *self = (MtcsParser *)user;
-   SuperCall *superCall=class_impl_get()->superCall;
-   return super_call_get_parent_device_decl(superCall,sysName);
 }
 
 //当完成mtcs的汇编生成，从mtcscompile发送需要链接的函数到前端，由前端保存。
@@ -135,16 +116,62 @@ static tree  getMIIFunction_cb(AetMediatorUser *self,tree micFndecl)
 {
     char *mangleFuncName = IDENTIFIER_POINTER(DECL_NAME(micFndecl));
     ClassFunc *micClassFunc = func_mgr_get_static_entity_by_mangle(func_mgr_get(),mangleFuncName);
-    printf("这是不是一个mic函数名:%s %p\n",mangleFuncName,micClassFunc);
     ClassFunc *miifn = func_mgr_get_mii_func(func_mgr_get(),micClassFunc);
-    printf("这是不是一个mic函数名ttt:%s %p\n",mangleFuncName,miifn);
-    //aet_print_tree(miifn->fromImplDefine);
     if(miifn && miifn->fromImplDefine)
        return miifn->fromImplDefine;
-
     return NULL_TREE;
 }
 
+
+/**
+ *  是不是设备函数，是不是初始化函数
+ */
+static int  getDeclInfo_cb(AetMediatorUser *user,tree decl,nboolean *isDevice,nboolean *isInitMethod)
+{
+   MtcsParser *self = (MtcsParser *)user;
+   ClassFunc *func = func_mgr_get_func(func_mgr_get(),decl);
+   if(func){
+      *isInitMethod = FALSE;
+      *isDevice = class_func_is_device(func);
+   }
+   func = func_mgr_get_static_func(func_mgr_get(),decl);
+   if(func){
+      *isInitMethod = class_func_is_init_method(func);
+   }
+   *isDevice = class_func_is_device(func);
+   return 0;
+}
+
+static int  isArtificialCleanup_cb(AetMediatorUser *user,tree call,tree parm,tree *unref,tree *var)
+{
+   MtcsParser *self = (MtcsParser *)user;
+   ClassFunc *func = func_mgr_get_func(func_mgr_get(),call);
+   int ret = 0;
+   if (TREE_CODE (call) == COMPONENT_REF){
+      /* 这里可以进一步检查是否访问了 unref 字段。*/
+      tree op1 = TREE_OPERAND(call,1);
+      if(TREE_CODE(op1)==FIELD_DECL){
+         char *name = IDENTIFIER_POINTER(DECL_NAME(op1));
+         ClassFunc *unrefFunc = func_mgr_get_unref(func_mgr_get());
+         if(strcmp(name,unrefFunc->mangleFunName)==0){
+            if(TREE_CODE(parm)==ADDR_EXPR){
+               tree op0=TREE_OPERAND(parm,0);
+               if(VAR_P(op0)){
+                  int val =  AET_LANG_FLAG_3(op0);
+                  if(val==1){
+                     ClassInfo *info = class_mgr_get_class_info_by_type(class_mgr_get(),TREE_TYPE(op0));
+                     ClassFunc *deviceUnref = func_mgr_get_device_unref(func_mgr_get(),&info->className);
+                     *var = op0;
+                     *unref = deviceUnref->fieldDecl;
+                      ret = 1;
+                  }
+               }
+            }
+         }
+      }
+   }
+   return ret;
+}
 
 static void initMediator(MtcsParser *self)
 {
@@ -152,11 +179,12 @@ static void initMediator(MtcsParser *self)
    AetMediatorUser *mediatorUser =(AetMediatorUser *)self;
    mediatorUser->mediator= mediator;
    mediatorUser->getPromoteDeclId=getPromoteDeclId_cb;
-   mediatorUser->getParentDeviceArrayDecl=getParentDeviceArrayDecl_cb;
    mediatorUser->addLinkFunc=addLinkFunc_cb;
    mediatorUser->getObjectFile = getObjectFile_cb;
    mediatorUser->writeNote = writeNote_cb;
    mediatorUser->getMIIFunction = getMIIFunction_cb;
+   mediatorUser->getDeclInfo = getDeclInfo_cb;
+   mediatorUser->isArtificialCleanup = isArtificialCleanup_cb;
    aet_mediator_add_user(mediator,mediatorUser);
 }
 
@@ -237,11 +265,6 @@ void  mtcs_parser_enter_function_body(MtcsParser *self)
 void  mtcs_parser_exit_function_body(MtcsParser *self)
 {
     self->enterFuncBody--;
-}
-
-nboolean    mtcs_parser_is_compiling(MtcsParser *self)
-{
-   return self->enterFuncBody > 0;
 }
 
 /**
@@ -462,7 +485,8 @@ void mtcs_parser_set_mtcs_var(MtcsParser *self,tree decl)
       checkVarSize(self,decl,finishDecl);
       DECL_PRESERVE_P (decl) = 1;
       TREE_USED(decl)=1;
-      if(self->enterFuncBody && !(DECL_EXTERNAL(decl) ||  TREE_PUBLIC(decl)) && type==MTCS_VAR_SHARED && finishDecl){
+      if(self->enterFuncBody && !(DECL_EXTERNAL(decl) ||  TREE_PUBLIC(decl))
+            && type==MTCS_VAR_SHARED && finishDecl){
          //记录局部变量是 shared managed constant 可能提升为全局变量
          bool vmP=variably_modified_type_p (TREE_TYPE (decl), current_function_decl);
          n_debug("mtcsparser.c 声明是一个共享变量并在mtcs函数内 是局部变量，可能要提升。类型是:%d vmP:%d\n",type,vmP);
@@ -485,6 +509,7 @@ void mtcs_parser_set_mtcs_var(MtcsParser *self,tree decl)
          PromoteSharedVar *item=n_slice_new(PromoteSharedVar);
          item->id=self->mtcsPromoteLocalVarArray->len;
          item->hostDeclAddress = decl;
+         item->call = current_function_decl;
          n_ptr_array_add(self->mtcsPromoteLocalVarArray,item);
          tree call = createSharedCall(self,DECL_SOURCE_LOCATION(decl),item->id,0);
          n_debug("mtcsparser.c 声明是一个变量并在mtcs函数内 00 是局部变量，可能要提升。  类型是:%d hostdecl:%p\n",type,decl);
@@ -604,86 +629,6 @@ void mtcs_parser_postfix_expression (MtcsParser *self,location_t loc,tree value)
          }
       }
    }
-}
-
-static tree getRtn(tree funcOrField,nboolean isField)
-{
-    tree rtn=NULL_TREE;
-    rtn=TREE_TYPE(funcOrField);
-    rtn=TREE_TYPE(rtn);
-    return isField?TREE_TYPE(rtn):rtn;
-}
-
-
-////////////////////////-------生成核函数同位体字符串变量----------------------
-
-static char * getCanAssignFunc(NPtrArray *childFuncsArray,ClassFunc *parentItem,char *parentSysName,char *childSysName)
-{
-   int i=0;
-   for(i=0;i<childFuncsArray->len;i++){
-      ClassFunc *childItem=(ClassFunc *)n_ptr_array_index(childFuncsArray,i);
-      if(strcmp(childItem->rawMangleName,parentItem->rawMangleName)==0 &&
-            aet_utils_valid_tree(childItem->fromImplDefine) && !childItem->isAbstract && class_func_is_mtcs(childItem)){
-         n_debug("类的func定义与接口的函数名是相同的。 index:%d %s %s\n", i,parentItem->mangleFunName,childItem->mangleFunName);
-         tree rtn=getRtn(childItem->fromImplDefine,FALSE);
-         tree parentRtn=getRtn(parentItem->fieldDecl,TRUE);
-         nboolean returnValue=c_tree_equal (rtn,parentRtn);
-         if(!returnValue){
-            location_t ploc = DECL_SOURCE_LOCATION (childItem->fromImplDefine);
-            error_at(ploc,"aa---父类%qs声明的方法%qs与子类%qs实现的方法相同，但返回值不同。",parentSysName,parentItem->orgiName,childSysName);
-            return NULL;
-         }
-         return childItem->mangleFunName;
-      }
-   }
-   return NULL;
-}
-
-static void assignToParent(MtcsParser *self,ClassName *className,ClassName *parent,NString *codes)
-{
-   if(parent==NULL)
-      return ;
-   NPtrArray    *childFuncsArray=func_mgr_get_funcs(func_mgr_get(),className);
-   ClassInfo    *parentInfo=class_mgr_get_class_info_by_class_name(class_mgr_get(),parent);
-   NPtrArray    *parentFuncsArray=func_mgr_get_funcs(func_mgr_get(),parent);
-   /**给父类的域声明赋值*/
-   int i;
-   for(i=0;i<parentFuncsArray->len;i++){
-      ClassFunc *parentFunc=n_ptr_array_index(parentFuncsArray,i);
-      if(aet_utils_valid_tree(parentFunc->fieldDecl) && class_func_is_mtcs(parentFunc)){
-         char *implDefine=getCanAssignFunc(childFuncsArray,parentFunc,parent->sysName,className->sysName);
-         if(implDefine!=NULL){
-            char varName[512];
-            mtcs_info_create_kernel_name(parentFunc->mangleFunName,varName);
-            n_string_append_printf(codes,"\t((%s *)self)->%s=\"%s\";\n",parent->sysName,varName,implDefine);
-         }
-      }
-   }
-
-   /**给父类的接口赋值*/
-   for(i=0;i<parentInfo->ifaceCount;i++){
-      ClassName *iface=&(parentInfo->ifaces[i]);
-      NPtrArray    *ifaceFuncsArray=func_mgr_get_funcs(func_mgr_get(),iface);
-      char ifaceVarName[255];
-      aet_utils_create_in_class_iface_var(iface->userName,ifaceVarName);//一定与classparser中创建的接口变量名相同
-      int j;
-      for(j=0;j<ifaceFuncsArray->len;j++){
-         ClassFunc *ifaceFunc=n_ptr_array_index(ifaceFuncsArray,j);
-         if(aet_utils_valid_tree(ifaceFunc->fieldDecl) && class_func_is_mtcs(ifaceFunc)){
-            char *implDefine=getCanAssignFunc(childFuncsArray,ifaceFunc,iface->sysName,className->sysName);
-            if(implDefine!=NULL){
-               char varName[512];
-               mtcs_info_create_kernel_name(ifaceFunc->mangleFunName,varName);
-               //n_string_append_printf(codes,"(&((%s *)self)->%s)->%s=%s;\n",parent->sysName,ifaceVarName,func->mangleFunName,implDefine);
-               n_string_append_printf(codes,"\t((%s *)self)->%s=\"%s\";\n",parent->sysName,varName,implDefine);
-            }
-         }
-      }
-   }
-
-   if(parentInfo->parentName.sysName==NULL)
-      return ;
-   assignToParent(self,className,&parentInfo->parentName,codes);
 }
 
 //----------------------赋值设备函数到函数指针变量--------------------------

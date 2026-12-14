@@ -452,8 +452,8 @@ void   class_cast_in_finish_decl(ClassCast *self ,location_t loc,tree decl)
          return;
       //检查返回的是不是NClass
       tree init=DECL_INITIAL(decl);
-      n_debug("class_cast_add_ref_in_finish_decl 先声明再有初始值 00 \
-            declClassName:%s init tree:%p declClassName:%s init code:%s",
+      n_debug("class_cast_add_ref_in_finish_decl 先声明再有初始值 00 "
+            "declClassName:%s init tree:%p declClassName:%s init code:%s",
             declClassName,init,declClassName,aet_utils_valid_tree(init)?get_tree_code_name(TREE_CODE(init)):"NULL");
       if(!aet_utils_valid_tree(init))
          return;
@@ -763,7 +763,7 @@ tree class_cast_cast(ClassCast *self,location_t loc,struct c_type_name *type_nam
       return expr;
    tree type = groktypename (type_name, NULL, NULL);
    char *sysName=class_util_get_class_name(type);//这是一个aet 类吗？
-   n_debug("class_cast_cast 00 sysName:%s\n",sysName);
+  // n_debug("class_cast_cast 00 sysName:%s\n",sysName);
    if(!sysName)
       return expr;
 
@@ -776,20 +776,15 @@ tree class_cast_cast(ClassCast *self,location_t loc,struct c_type_name *type_nam
       n_error("从表达式转化到类%s时出错。原因：找不到类:%s\n",sysName,sysName);
       return expr;
    }
-   n_debug("class_cast_cast 11 sysName:%s\n",sysName);
+  // n_debug("class_cast_cast 11 sysName:%s\n",sysName);
 
    if(class_info_is_class(leftInfo) || class_info_is_abstract_class(leftInfo)){
-      n_debug("class_cast_cast 22 sysName:%s\n",sysName);
+      //n_debug("class_cast_cast 22 sysName:%s\n",sysName);
 
       if(TREE_CODE(expr)==NOP_EXPR){
-         n_debug("class_cast_cast 22aa sysName:%s\n",sysName);
-
          tree op=TREE_OPERAND (expr, 0);
-         n_debug("class_cast_cast 22bb sysName:%s\n",sysName);
-
          if(isIfaceToClass(type,op)){
-            n_debug("class_cast_cast 33 sysName:%s\n",sysName);
-
+            //n_debug("class_cast_cast 33 sysName:%s\n",sysName);
             char *rightSysName=class_util_get_class_name(TREE_TYPE(op));
             ClassInfo *rightInfo=class_mgr_get_class_info(class_mgr_get(),rightSysName);
             ClassName *belongClass=class_mgr_find_interface(class_mgr_get(),&leftInfo->className,&rightInfo->className);
@@ -802,13 +797,10 @@ tree class_cast_cast(ClassCast *self,location_t loc,struct c_type_name *type_nam
             tree value= ifaceToClass(op,pointerType);
             TREE_OPERAND (expr,0)=value;
          }else{
-            n_debug("class_cast_cast 44 sysName:%s\n",sysName);
-
             char *rightSysName=class_util_get_class_name(TREE_TYPE(op));
             if(rightSysName){
                ClassInfo *rightInfo=class_mgr_get_class_info(class_mgr_get(),rightSysName);
                if(class_info_is_interface(rightInfo) && !class_info_is_root(leftInfo)){
-                  n_debug("class_cast_cast 22 sysName:%s rightSysName:%s\n",sysName,rightSysName);
                   //匹配 （(A*)B) B是接口，A没有实现接口B
                   ClassName *rootClassName=class_mgr_get_class_name_by_user(class_mgr_get(),AET_ROOT_OBJECT);
                   tree id=aet_utils_create_ident(rootClassName->sysName);
@@ -824,7 +816,7 @@ tree class_cast_cast(ClassCast *self,location_t loc,struct c_type_name *type_nam
          }
       }
    }else{
-      n_debug("class_cast_cast 类转接口 expr:%p left:%s sysName:%s\n",expr,leftInfo->className.sysName,sysName);
+      //n_debug("class_cast_cast 类转接口 expr:%p left:%s sysName:%s\n",expr,leftInfo->className.sysName,sysName);
       return convertClassToInterface(loc,type,expr);
    }
    return expr;

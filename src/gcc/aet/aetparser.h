@@ -79,6 +79,8 @@ void aet_parser_c_parser_asm_definition (AetParser *self);
 bool aet_parser_c_parser_pragma (AetParser *self, int pc, bool *if_p,tree before_labels);
 //原型 c_parser_skip_to_end_of_block_or_statement c-parser.cc
 void  aet_parser_c_parser_skip_to_end_of_block_or_statement (AetParser *self);
+//原型 c_parser_skip_to_closing_brace c-parser.cc
+bool aet_parser_c_parser_skip_to_closing_brace (AetParser *self);
 //原型 c_parser_static_assert_declaration_no_semi c-parser.cc
 void aet_parser_c_parser_static_assert_declaration_no_semi (AetParser *self);
 //原型 c_parser_nth_token_starts_std_attributes c-parser.cc

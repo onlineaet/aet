@@ -25,16 +25,15 @@
 #include "mtcsmicro.h"
 #include "mtcscomponent.h"
 
-
 typedef struct _MtcsVarNode MtcsVarNode;
 struct _MtcsVarNode{
-    MtcsNode parent;
-    varpool_node *node;
-    int promoteId;
-    //由于优化或其它原因由内部创建的变量，一般在pass创建，比如在 tree-switch-conversion.cc 中的 pass "switchconv"
-    //创建全局变量CSWTCH.4
-    nboolean innerCreate;
-    nuint64 hostDeclAddress;
+   MtcsNode parent;
+   varpool_node *node;
+   int promoteId;
+   //由于优化或其它原因由内部创建的变量，一般在pass创建，比如在 tree-switch-conversion.cc 中的 pass "switchconv"
+   //创建全局变量CSWTCH.4
+   nboolean innerCreate;
+   nuint64 hostDeclAddress;
 };
 
 //typedef enum{
@@ -46,15 +45,14 @@ struct _MtcsVarNode{
 //    MTCS_LOCAL_MEM       //卡上，显存       线程  核函数内声明 声明上确定大小，不能动态分配
 //}MtcsMemType;
 
-
 typedef struct _MtcsVar MtcsVar;
-
 
 struct _MtcsVar
 {
    MtcsComponent parent;
    NPtrArray *varArray;
    tree last_assemble_variable_decl;
+   NPtrArray *recordSharedOutput;//记录函数中声明的shared变量输出记录
 };
 
 MtcsVar      *mtcs_var_new(MtcsMode *mtcsMode);
@@ -72,5 +70,8 @@ char         *mtcs_var_assemble_local_shared(MtcsVar *self,int prmoteId);
 char         *mtcs_var_replace_dot(MtcsVar *self,char *name);
 
 nboolean     mtcs_var_have_host_decl(MtcsVar *self,tree hostDecl);
+//原型 assemble_variable output.h varasm.cc
+void         mtcs_var_assemble_variable (MtcsVar *self,tree decl, int top_level ATTRIBUTE_UNUSED,
+                     int at_end ATTRIBUTE_UNUSED, int dont_output_data);
 
 #endif

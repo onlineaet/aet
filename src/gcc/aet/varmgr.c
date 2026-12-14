@@ -186,7 +186,7 @@ static void warn_string_init (location_t loc, tree type, tree value,enum tree_co
 
 /**
  * 定义全局变量，声明extern 是在引入头文件时就做了
- * gotoStaticAndInit-->parser_static_compile
+ * gotoStaticAndInit-->parser_static_declaration
  */
 static void defineGlobalVar(VarEntity *item)
 {

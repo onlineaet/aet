@@ -989,6 +989,8 @@ static void createComponent(MtcsTarget *self)
     self->mtcsSsaAddress = mtcs_ssa_address_new(mtcsMode);
     self->mtcsSsaCoalesce =(void *) mtcs_ssa_coalesce_new(mtcsMode);
     self->mtcsMachine =(void *) mtcs_machine_new(mtcsMode);
+    self->mtcsCfganal = mtcs_cfganal_new(mtcsMode);
+    self->mtcsSsaTer = mtcs_ssa_ter_new(mtcsMode);
 }
 
 void     mtcs_target_init(MtcsTarget *self)
@@ -1672,6 +1674,11 @@ MtcsCseLib *mtcs_target_get_cse_lib(MtcsTarget *self)
    return self->mtcsCseLib;
 }
 
+MtcsCfganal   *mtcs_target_get_cfganal(MtcsTarget *self)
+{
+   return self->mtcsCfganal;
+}
+
 //不再使用 2025-10-05
 //MtcsSsaStrlen *mtcs_target_get_ssa_strlen(MtcsTarget *self)
 //{
@@ -1738,6 +1745,12 @@ MtcsMachine  *mtcs_target_get_machine(MtcsTarget *self)
 {
    return self->mtcsMachine;
 }
+
+MtcsSsaTer  *mtcs_target_get_ssa_ter(MtcsTarget *self)
+{
+   return self->mtcsSsaTer;
+}
+
 
 //原型 target_default_pointer_address_modes_p target.h targhooks.cc
 bool mtcs_target_target_default_pointer_address_modes_p (MtcsTarget *self)

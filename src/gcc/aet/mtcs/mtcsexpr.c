@@ -1344,7 +1344,8 @@ static void copy_blkmode_from_reg (MtcsExpr *self,rtx target, rtx srcreg, tree t
                mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL,target))
            || mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL,target) >= mtcs_mode_get_alignment/*!GET_MODE_ALIGNMENT*/(mtcsMode,mode))
        && bytes == mtcs_mode_get_size/*!GET_MODE_SIZE*/(mtcsMode,mode)){
-      mtcs_expr_emit_move_insn/*!emit_move_insn*/(self,mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,target, mode, 0), srcreg);
+      mtcs_expr_emit_move_insn/*!emit_move_insn*/(self,
+            mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,target, mode, 0), srcreg);
       return;
   }
 
@@ -1966,7 +1967,8 @@ static rtx store_field(MtcsExpr *self,rtx target, poly_int64 bitsize, poly_int64
           poly_int64 bytesize = bits_to_bytes_round_up (bitsize);
           target = mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,target, VOIDmode, bytepos);
           mtcs_expr_emit_block_move/*!emit_block_move*/(self,
-                target, temp,mtcs_rtl_gen_int_mode/*!gen_int_mode*/(mtcsRTL,bytesize, mtcs_mode_get_Pmode(mtcsMode)),BLOCK_OP_NORMAL);
+                target, temp,mtcs_rtl_gen_int_mode/*!gen_int_mode*/(mtcsRTL,
+                      bytesize, mtcs_mode_get_Pmode(mtcsMode)),BLOCK_OP_NORMAL);
           return const0_rtx;
       }
       /* If the mode of TEMP is still BLKmode and BITSIZE not larger than the
@@ -2831,11 +2833,8 @@ rtx mtcs_expr_force_operand (MtcsExpr *self,rtx value, rtx target)
       op2 = mtcs_expr_force_operand(self,op2, NULL_RTX);
       switch (code){
         case MULT:
-           n_debug("mtcsexpr.c mtcs_expr_force_operand 00 MULT\n");
           return mtcs_expmed_expand_mult/*!expand_mult*/(mtcsExpmed,GET_MODE (value), op1, op2, target, 1);
         case DIV:
-           n_debug("mtcsexpr.c mtcs_expr_force_operand 11 MULT\n");
-
           if (!mtcs_mode_is_integral_p (mtcsMode,GET_MODE (value)))
             return mtcs_optabs_expand_simple_binop(mtcsOptabs,GET_MODE (value), code, op1, op2,target, 1, OPTAB_LIB_WIDEN);
           else
@@ -2863,7 +2862,6 @@ rtx mtcs_expr_force_operand (MtcsExpr *self,rtx value, rtx target)
         case TRUNCATE:
         case FLOAT_EXTEND:
         case FLOAT_TRUNCATE:
-          n_debug("mtcxexpr.c mtcs_expr_force_operand code:%d FLOAT_EXTEND:%d\n",code,FLOAT_EXTEND);
           mtcs_expr_convert_move(self,target, op1, code == ZERO_EXTEND);
           return target;
 
@@ -3025,7 +3023,7 @@ static rtx emit_move_change_mode (MtcsExpr *self,machine_mode new_mode, machine_
           ret = mtcs_rtl_adjust_address_nv (mtcsRTL,x, new_mode, 0);
           mtcs_reload_copy_replacements (mtcsReload,x, ret);
       }else
-          ret = mtcs_rtl_adjust_address(mtcsRTL,x, new_mode, 0);
+          ret = mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,x, new_mode, 0);
   }else{
       /* Note that we do want simplify_subreg's behavior of validating
      that the new mode is ok for a hard register.  If we were to use
@@ -3071,7 +3069,6 @@ rtx_insn *mtcs_expr_emit_move_insn_1 (MtcsExpr *self,rtx x, rtx y)
    if (mtcs_mode_get_class/*!GET_MODE_CLASS*/(mtcsMode,mode) == MODE_DECIMAL_FLOAT
    ||mtcs_mode_is_all_fixed_point_p/*! ALL_FIXED_POINT_MODE_P*/(mtcsMode,mode)){
       rtx_insn *result = emit_move_via_integer(self,mode, x, y, true);
-      n_debug("mtcsexpr.c mtcs_expr_emit_move_insn_1 22 mode:%d code:%d result:%p\n",mode,code,result);
       /* If we can't find an integer mode, use multi words.  */
       if (result)
          return result;
@@ -3164,10 +3161,10 @@ rtx_insn *mtcs_expr_emit_move_insn (MtcsExpr *self,rtx x, rtx y)
       mode = GET_MODE (x_inner);
   }else if (x_inner != NULL_RTX && MEM_P (y) && candidate_mem_p (GET_MODE (x_inner), y)){
       x = x_inner;
-      y = mtcs_rtl_adjust_address(mtcsRTL,y, GET_MODE (x_inner), 0);
+      y = mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,y, GET_MODE (x_inner), 0);
       mode = GET_MODE (x_inner);
   }else if (y_inner != NULL_RTX && MEM_P (x) && candidate_mem_p (GET_MODE (y_inner), x)){
-      x = mtcs_rtl_adjust_address(mtcsRTL,x, GET_MODE (y_inner), 0);
+      x = mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,x, GET_MODE (y_inner), 0);
       y = y_inner;
       mode = GET_MODE (y_inner);
   }else if (x_inner != NULL_RTX && CONSTANT_P (y) && !mtcsTarget->can_change_mode_class (mtcsTarget,
@@ -3187,7 +3184,6 @@ rtx_insn *mtcs_expr_emit_move_insn (MtcsExpr *self,rtx x, rtx y)
 
       if (!mtcsTarget->legitimate_constant_p (mtcsTarget,mode, y)){
           n_debug("mtcsexpr.c mtcs_expr_emit_move_insn 33 allRegs:%d\n",allRegs);
-
           y = mtcs_asm_force_const_mem (mtcsAsm,mode, y);
           /* If the target's cannot_force_const_mem prevented the spill,
              assume that the target's move expanders will also take care
@@ -3239,8 +3235,6 @@ rtx mtcs_expr_convert_modes (MtcsExpr *self,machine_mode mode, machine_mode oldm
   MtcsReg *mtcsReg=mtcs_target_get_reg(mtcsTarget);
   MtcsEmit *mtcsEmit=mtcs_target_get_emit(mtcsTarget);
   MtcsSimplifyRtx *mtcsSimplifyRtx=mtcs_target_get_simplify_rtx(mtcsTarget);
-  n_debug("mtcsexpr.c mtcs_expr_convert_modes 00 mode:%d oldmode:%d\n",mode,oldmode);
-
   rtx temp;
   scalar_int_mode int_mode;
   /* If FROM is a SUBREG that indicates that we have already done at least
@@ -3268,13 +3262,10 @@ rtx mtcs_expr_convert_modes (MtcsExpr *self,machine_mode mode, machine_mode oldm
   if (GET_MODE (x) != VOIDmode)
     oldmode = GET_MODE (x);
 
-  n_debug("mtcsexpr.c mtcs_expr_convert_modes 11 mode:%d oldmode:%d\n",mode,oldmode);
   if (mode == oldmode)
     return x;
 
   if (CONST_SCALAR_INT_P (x) && mtcs_mode_is_a <scalar_int_mode>(mtcsMode,mode, &int_mode)){
-     n_debug("mtcsexpr.c mtcs_expr_convert_modes 22 mode:%d oldmode:%d\n",mode,oldmode);
-
       /* If the caller did not tell us the old mode, then there is not
      much to do with respect to canonicalization.  We have to
      assume that all the bits are significant.  */
@@ -3292,17 +3283,16 @@ rtx mtcs_expr_convert_modes (MtcsExpr *self,machine_mode mode, machine_mode oldm
   if (mtcs_mode_is_int_mode(mtcsMode,mode, &int_mode)
       && mtcs_mode_is_int_mode(mtcsMode,oldmode, &int_oldmode)
       && mtcs_mode_get_precision(mtcsMode,int_mode) <= mtcs_mode_get_precision(mtcsMode,int_oldmode)
-      && ((MEM_P (x) && !MEM_VOLATILE_P (x) && mtcs_reg_get_direct_load/*!direct_load[(int) int_mode]*/(mtcsReg,(int) int_mode))
+      && ((MEM_P (x) && !MEM_VOLATILE_P (x)
+      && mtcs_reg_get_direct_load/*!direct_load[(int) int_mode]*/(mtcsReg,(int) int_mode))
       || CONST_POLY_INT_P (x)   || (REG_P (x)    && (!mtcs_reg_is_hard_rtx/*!HARD_REGISTER_P*/ (mtcsReg,x)
-          || mtcsTarget->hard_regno_mode_ok(mtcsTarget,REGNO (x), int_mode))
-              && mtcs_mode_truly_noop_truncation_p/*!TRULY_NOOP_TRUNCATION_MODES_P*/ (mtcsMode,int_mode, GET_MODE (x)))))
+      || mtcsTarget->hard_regno_mode_ok(mtcsTarget,REGNO (x), int_mode))
+      && mtcs_mode_truly_noop_truncation_p/*!TRULY_NOOP_TRUNCATION_MODES_P*/ (mtcsMode,int_mode, GET_MODE (x)))))
       return gen_lowpart (int_mode, x);
 
   /* Converting from integer constant into mode is always equivalent to an
      subreg operation.  */
   if (mtcs_mode_is_vector_p/*!VECTOR_MODE_P*/(mtcsMode,mode) && GET_MODE (x) == VOIDmode) {
-     n_debug("mtcsexpr.c mtcs_expr_convert_modes 33 mode:%d oldmode:%d\n",mode,oldmode);
-
       gcc_assert (known_eq (mtcs_mode_get_bitsize(mtcsMode,mode),mtcs_mode_get_bitsize(mtcsMode,oldmode)));
       return mtcs_simplify_rtx_gen_subreg (mtcsSimplifyRtx,mode, x, oldmode, 0);
   }
@@ -3336,7 +3326,6 @@ void mtcs_expr_convert_move (MtcsExpr *self,rtx to, rtx from, int unsignedp)
      nothing to do.  */
   if (to == from)
     return;
-  n_debug("mtcsexpr.c mtcs_expr_convert_move 00 to_mode:%d from_mode:%d\n",to_mode,from_mode);
   /* If FROM is a SUBREG that indicates that we have already done at least
      the required extension, strip it.  We don't handle such SUBREGs as
      TO here.  */
@@ -3347,8 +3336,6 @@ void mtcs_expr_convert_move (MtcsExpr *self,rtx to, rtx from, int unsignedp)
       && (mtcs_mode_get_precision(mtcsMode,mtcs_subreg_promoted_mode/*!subreg_promoted_mode*/(mtcsMode,from))
       >= mtcs_mode_get_precision(mtcsMode,to_int_mode))
       && SUBREG_CHECK_PROMOTED_SIGN (from, unsignedp)){
-     n_debug("mtcsexpr.c mtcs_expr_convert_move 11 to_mode:%d from_mode:%d\n",to_mode,from_mode);
-
       scalar_int_mode int_orig_mode;
       scalar_int_mode int_inner_mode;
       machine_mode orig_mode = GET_MODE (from);
@@ -3366,8 +3353,6 @@ void mtcs_expr_convert_move (MtcsExpr *self,rtx to, rtx from, int unsignedp)
                      &int_inner_mode)
       && mtcs_mode_get_precision(mtcsMode,int_inner_mode)
          > mtcs_mode_get_precision(mtcsMode,to_int_mode)){
-         n_debug("mtcsexpr.c mtcs_expr_convert_move 22 to_mode:%d from_mode:%d\n",to_mode,from_mode);
-
           SUBREG_PROMOTED_VAR_P (from) = 1;
           SUBREG_PROMOTED_SET (from, unsignedp);
       }
@@ -3376,15 +3361,12 @@ void mtcs_expr_convert_move (MtcsExpr *self,rtx to, rtx from, int unsignedp)
   gcc_assert (GET_CODE (to) != SUBREG || !SUBREG_PROMOTED_VAR_P (to));
 
   if (to_mode == from_mode || (from_mode == VOIDmode && CONSTANT_P (from))){
-     n_debug("mtcsexpr.c mtcs_expr_convert_move 33 to_mode:%d from_mode:%d\n",to_mode,from_mode);
       mtcs_expr_emit_move_insn(self,to, from);
       return;
   }
 
   if (mtcs_mode_is_vector_p/*!VECTOR_MODE_P*/(mtcsMode,to_mode)
         || mtcs_mode_is_vector_p/*!VECTOR_MODE_P*/(mtcsMode,from_mode)){
-     n_debug("mtcsexpr.c mtcs_expr_convert_move 44 to_mode:%d from_mode:%d\n",to_mode,from_mode);
-
       if (mtcs_mode_get_unit_precision (mtcsMode,to_mode)> mtcs_mode_get_unit_precision (mtcsMode,from_mode)){
           optab op = unsignedp ? zext_optab : sext_optab;
           insn_code icode = mtcs_opinit_convert_optab_handler(mtcsOpinit,op, to_mode, from_mode);
@@ -3417,8 +3399,6 @@ void mtcs_expr_convert_move (MtcsExpr *self,rtx to, rtx from, int unsignedp)
       mtcs_expr_convert_move(self,XEXP (to, 1), XEXP (from, 1), unsignedp);
       return;
   }
-  n_debug("mtcsexpr.c mtcs_expr_convert_move 55 to_mode:%d from_mode:%d unsignedp:%d\n",to_mode,from_mode,unsignedp);
-
   convert_mode_scalar(self,to, from, unsignedp);
 }
 
@@ -4627,7 +4607,6 @@ static rtx expand_expr_addr_expr_1(MtcsExpr *self,tree exp, rtx target, scalar_i
           result = XEXP (result, 0);
           n_debug("mtcsexpr.c expand_expr_addr_expr_1 102 default tmode:%d modifier:%d result mode:%d\n",
                 tmode,modifier,GET_MODE(result));
-
               /* ??? Is this needed anymore?  */
           if (DECL_P (exp))
             TREE_USED (exp) = 1;
@@ -4653,7 +4632,6 @@ static rtx expand_expr_addr_expr_1(MtcsExpr *self,tree exp, rtx target, scalar_i
      inner alignment, force the inner to be sufficiently aligned.  */
   if (CONSTANT_CLASS_P (inner)  && TYPE_ALIGN (TREE_TYPE (inner)) < TYPE_ALIGN (TREE_TYPE (exp))){
      n_debug("mtcsexpr.c expand_expr_addr_expr_1 102 \n");
-
       inner = copy_node (inner);
       TREE_TYPE (inner) = copy_node (TREE_TYPE (inner));
       SET_TYPE_ALIGN (TREE_TYPE (inner), TYPE_ALIGN (TREE_TYPE (exp)));
@@ -4662,7 +4640,6 @@ static rtx expand_expr_addr_expr_1(MtcsExpr *self,tree exp, rtx target, scalar_i
   result = expand_expr_addr_expr_1(self,inner, subtarget, tmode, modifier, as);
   if (offset){
      n_debug("mtcsexpr.c expand_expr_addr_expr_1 103 offset!=null\n");
-
      rtx tmp;
      if (modifier != EXPAND_NORMAL){
         n_debug("mtcsexpr.c expand_expr_addr_expr_1 104 modifier != EXPAND_NORMAL\n");
@@ -4674,18 +4651,18 @@ static rtx expand_expr_addr_expr_1(MtcsExpr *self,tree exp, rtx target, scalar_i
       /* expand_expr is allowed to return an object in a mode other
      than TMODE.  If it did, we need to convert.  */
       if (GET_MODE (tmp) != VOIDmode && tmode != GET_MODE (tmp)){
-         n_debug("mtcsexpr.c expand_expr_addr_expr_1 105 TYPE_UNSIGNED (TREE_TYPE (offset)):%d\n",TYPE_UNSIGNED (TREE_TYPE (offset)));
-         tmp = mtcs_expr_convert_modes/*!convert_modes*/(self,tmode, GET_MODE (tmp), tmp, TYPE_UNSIGNED (TREE_TYPE (offset)));
+         n_debug("mtcsexpr.c expand_expr_addr_expr_1 105 TYPE_UNSIGNED (TREE_TYPE (offset)):%d\n",
+               TYPE_UNSIGNED (TREE_TYPE (offset)));
+         tmp = mtcs_expr_convert_modes/*!convert_modes*/(self,tmode,
+               GET_MODE (tmp), tmp, TYPE_UNSIGNED (TREE_TYPE (offset)));
       }
       result =mtcs_explow_convert_memory_address_addr_space/*!convert_memory_address_addr_space*/(mtcsExplow,tmode, result, as);
       tmp = mtcs_explow_convert_memory_address_addr_space/*!convert_memory_address_addr_space*/(mtcsExplow,tmode, tmp, as);
       if (modifier == EXPAND_SUM || modifier == EXPAND_INITIALIZER){
          n_debug("mtcsexpr.c expand_expr_addr_expr_1 106\n");
-
           result = mtcs_simplify_rtx_gen_binary/*!simplify_gen_binary*/(mtcsSimplifyRtx,PLUS, tmode, result, tmp);
       }else{
          n_debug("mtcsexpr.c expand_expr_addr_expr_1 107\n");
-
           subtarget = maybe_ne (bitpos, 0) ? NULL_RTX : target;
           result = mtcs_optabs_expand_simple_binop/*!expand_simple_binop*/(mtcsOptabs,
                 tmode, PLUS, result, tmp, subtarget,1, OPTAB_LIB_WIDEN);
@@ -4694,7 +4671,6 @@ static rtx expand_expr_addr_expr_1(MtcsExpr *self,tree exp, rtx target, scalar_i
 
   if (maybe_ne (bitpos, 0)){
      n_debug("mtcsexpr.c expand_expr_addr_expr_1 108\n");
-
       /* Someone beforehand should have rejected taking the address
      of an object that isn't byte-aligned.  */
       poly_int64 bytepos = exact_div (bitpos, BITS_PER_UNIT);
@@ -4707,8 +4683,6 @@ static rtx expand_expr_addr_expr_1(MtcsExpr *self,tree exp, rtx target, scalar_i
   }
   return result;
 }
-
-
 
 /* A subroutine of expand_expr.  Evaluate EXP, which is an ADDR_EXPR.
    The TARGET, TMODE and MODIFIER arguments are as for expand_expr.  */
@@ -4726,7 +4700,6 @@ static rtx expand_expr_addr_expr (MtcsExpr *self,tree exp, rtx target, machine_m
   scalar_int_mode pointer_mode = ptr_mode;
   machine_mode rmode;
   rtx result;
-  n_debug("mtcsexpr.c expand_expr_addr_expr 00 target:%p tmode:%d modifier:%d\n",target,tmode,modifier);
   /* Target mode of VOIDmode says "whatever's natural".  */
   if (tmode == VOIDmode)
     tmode = TYPE_MODE (TREE_TYPE (exp));
@@ -4735,34 +4708,28 @@ static rtx expand_expr_addr_expr (MtcsExpr *self,tree exp, rtx target, machine_m
       as = TYPE_ADDR_SPACE (TREE_TYPE (TREE_TYPE (exp)));
       address_mode = target_addr_space_address_mode/*!targetm.addr_space.address_mode*/(mtcsMachine->addrSpace,as);
       pointer_mode = target_addr_space_pointer_mode/*!targetm.addr_space.pointer_mode*/(mtcsMachine->addrSpace,as);
-      n_debug("mtcsexpr.c expand_expr_addr_expr 11 as:%d address_mode:%d pointer_mode:%d\n",as,address_mode,pointer_mode);
+      n_debug("mtcsexpr.c expand_expr_addr_expr 00 as:%d address_mode:%d pointer_mode:%d\n",as,address_mode,pointer_mode);
   }
 
   /* We can get called with some Weird Things if the user does silliness
      like "(short) &a".  In that case, convert_memory_address won't do
      the right thing, so ignore the given target mode.  */
   scalar_int_mode new_tmode = (tmode == pointer_mode ? pointer_mode : address_mode);
-  n_debug("mtcsexpr.c expand_expr_addr_expr 22 new_tmode:%d\n",new_tmode);
-
   result = expand_expr_addr_expr_1(self,TREE_OPERAND (exp, 0), target,new_tmode, modifier, as);
 
   /* Despite expand_expr claims concerning ignoring TMODE when not
      strictly convenient, stuff breaks if we don't honor it.  Note
      that combined with the above, we only do this for pointer modes.  */
   rmode = GET_MODE (result);
-  n_debug("mtcsexpr.c expand_expr_addr_expr 33 rmode:%d\n",rmode);
-
   if (rmode == VOIDmode)
     rmode = new_tmode;
   if (rmode != new_tmode){
-     n_debug("mtcsexpr.c expand_expr_addr_expr 44 rmode:%d new_tmode:%d\n",rmode,new_tmode);
-    result = mtcs_explow_convert_memory_address_addr_space/*!convert_memory_address_addr_space*/(mtcsExplow,new_tmode, result, as);
+     n_debug("mtcsexpr.c expand_expr_addr_expr 11 rmode:%d new_tmode:%d\n",rmode,new_tmode);
+    result = mtcs_explow_convert_memory_address_addr_space/*!convert_memory_address_addr_space*/
+          (mtcsExplow,new_tmode, result, as);
   }
   return result;
 }
-
-
-/* Pushing data onto the stack.  */
 
 /* Push a block of length SIZE (perhaps variable)
    and return an rtx to address the beginning of the block.
@@ -5063,7 +5030,8 @@ void mtcs_expr_emit_group_store (MtcsExpr *self,rtx orig_dst, rtx src, tree type
              aligned of the two modes.  */
               else if (mtcs_mode_get_alignment(mtcsMode,dest_mode) >= mtcs_mode_get_alignment(mtcsMode,tmp_mode)){
                   dest = mtcs_func_assign_stack_temp/*!assign_stack_temp*/(mtcsFunc,dest_mode,mtcs_mode_get_size(mtcsMode,dest_mode));
-                  mtcs_expr_emit_move_insn(self,mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,dest, tmp_mode, bytepos),tmps[i]);
+                  mtcs_expr_emit_move_insn(self,mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,
+                        dest, tmp_mode, bytepos),tmps[i]);
                   dst = dest;
               }else{
                   dest =mtcs_func_assign_stack_temp/*!assign_stack_temp*/(mtcsFunc,tmp_mode,mtcs_mode_get_size(mtcsMode,tmp_mode));
@@ -5102,7 +5070,8 @@ void mtcs_expr_emit_group_store (MtcsExpr *self,rtx orig_dst, rtx src, tree type
            || mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL, dest) >= mtcs_mode_get_alignment/*!GET_MODE_ALIGNMENT*/(mtcsMode,mode))
            && multiple_p (bytepos * BITS_PER_UNIT, mtcs_mode_get_alignment/*!GET_MODE_ALIGNMENT*/(mtcsMode,mode))
            && known_eq (bytelen, mtcs_mode_get_size/*!GET_MODE_SIZE*/(mtcsMode,mode)))
-          mtcs_expr_emit_move_insn/*!emit_move_insn*/(self, mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,dest, mode, bytepos), tmps[i]);
+          mtcs_expr_emit_move_insn/*!emit_move_insn*/(self,
+                mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,dest, mode, bytepos), tmps[i]);
       else
           mtcs_expmed_store_bit_field/*!store_bit_field*/(mtcsExpmed,dest, bytelen * BITS_PER_UNIT, bytepos * BITS_PER_UNIT,
              0, 0, mode, tmps[i], false, false);
@@ -5255,7 +5224,6 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
 
   type = TREE_TYPE (exp);
   mode = TYPE_MODE (type);
-  //mode=mtcs_mode_host2device_by_tree(mtcsMode,type,mode);
 
   unsignedp = TYPE_UNSIGNED (type);
   treeop0 = treeop1 = treeop2 = NULL_TREE;
@@ -5282,9 +5250,10 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
      which is narrower than that of the type's mode.  */
   reduce_bit_field = (!ignore   && INTEGRAL_TYPE_P (type)
      && !mtcs_tree_type_has_mode_precision_p/*!type_has_mode_precision_p*/(mtcsTree,type));
-  n_debug("mtcsexpr.c mtcs_expr_expand_expr_real_1 00 typeMode:%d mode:%d unsignedp:%d ignore:%d reduce_bit_field:%d code:%s\n",
-        TYPE_MODE (type),mode,unsignedp,ignore,reduce_bit_field,get_tree_code_name(code));
-  //aet_print_tree(exp);
+  n_debug("mtcsexpr.c mtcs_expr_expand_expr_real_1 00 %s typeMode:%d mode:%d "
+        "unsignedp:%d ignore:%d reduce_bit_field:%d code:%s ignore:%d\n",
+        get_tree_code_name(TREE_CODE(type)), TYPE_MODE (type),mode,
+        unsignedp,ignore,reduce_bit_field,get_tree_code_name(code),ignore);
 
   /* If we are going to ignore this result, we need only do something
      if there is a side-effect somewhere in the expression.  If there
@@ -5313,7 +5282,6 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
           || code == COMPONENT_REF
           || code == INDIRECT_REF)
           return mtcs_expr_expand_expr(self,treeop0, const0_rtx, VOIDmode,modifier);
-
       else if (TREE_CODE_CLASS (code) == tcc_binary
            || TREE_CODE_CLASS (code) == tcc_comparison
            || code == ARRAY_REF || code == ARRAY_RANGE_REF){
@@ -5329,7 +5297,7 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
   /* Use subtarget as the target for operand 0 of a binary operation.  */
   subtarget = get_subtarget(self,target);
   original_target = target;
-  n_debug("mtcsexpr.c mtcs_expr_expand_expr_real_1 11 target:%p  subtarget:%p\n",target,subtarget);
+
   switch (code){
     case LABEL_DECL:
       {
@@ -5439,41 +5407,25 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
 
     case FUNCTION_DECL:
     case RESULT_DECL:
-      n_debug("mtcsexpr.cc mtcs_expr_expand_expr_real_1 99  变量处理 decl_rtl:%p expr:%p %s exp->decl_with_rtl.rtl:%p\n",
-               decl_rtl,exp,get_tree_code_name(TREE_CODE(exp)),exp->decl_with_rtl.rtl);
-      if(TYPE_MODE(TREE_TYPE(exp))==19)
-         gcc_unreachable();
-      if(exp && TREE_CODE(exp)==VAR_DECL){
-         location_t loc=DECL_SOURCE_LOCATION(exp);
-         n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 变量属性 :%p %d %d %d %d %d loc:%llu\n",exp->decl_with_rtl.rtl,
-         VAR_P (exp),TREE_STATIC (exp),TREE_PUBLIC (exp), DECL_EXTERNAL (exp),DECL_REGISTER (exp),loc);
-      }
+      n_debug("mtcsexpr.c mtcs_expr_expand_expr_real_1 99 decl_rtl:%p expr:%p %s exp->decl_with_rtl.rtl:%p typemode:%d\n",
+               decl_rtl,exp,get_tree_code_name(TREE_CODE(exp)),exp->decl_with_rtl.rtl,TYPE_MODE(TREE_TYPE(exp)));
       decl_rtl = mtcs_asm_decl_rtl/*!DECL_RTL*/(mtcsAsm,exp);
  expand_decl_rtl:
       gcc_assert (decl_rtl);
-      //declMode=mtcs_mode_host2device_by_tree(mtcsMode,exp,DECL_MODE (exp));
-      //typeMode=mtcs_mode_host2device_by_tree(mtcsMode,type,TYPE_MODE (type));
-
       /* DECL_MODE might change when TYPE_MODE depends on attribute target
      settings for VECTOR_TYPE_P that might switch for the function.  */
-      n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 00 %p expr:%p\n",decl_rtl,exp);
-
       if (mtcsExpand->currently_expanding_to_rtl
       && code == VAR_DECL && MEM_P (decl_rtl)
       && VECTOR_TYPE_P (type) && exp && DECL_MODE (exp) != mode){
-         n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 11 %p expr:%p\n",decl_rtl,exp);
          decl_rtl = mtcs_rtl_change_address/*!change_address*/(mtcsRTL,decl_rtl, TYPE_MODE (type), 0);
       }else{
-         n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 22 %p expr:%p\n",decl_rtl,exp);
          decl_rtl = copy_rtx (decl_rtl);
       }
       /* Record writes to register variables.  */
       if (modifier == EXPAND_WRITE   && REG_P (decl_rtl)  && mtcs_reg_is_hard_rtx/*!HARD_REGISTER_P*/(mtcsReg,decl_rtl)){
-         n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 33 %p expr:%p\n",decl_rtl,exp);
          mtcs_reg_add_to_hard_reg_set/*!add_to_hard_reg_set*/(mtcsReg,&mtcsRtlData/*!crtl*/->asm_clobbers,
               GET_MODE (decl_rtl), REGNO (decl_rtl));
       }
-
       /* Ensure variable marked as used even if it doesn't go through
      a parser.  If it hasn't be used yet, write out an external
      definition.  */
@@ -5497,21 +5449,21 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
      ??? We aren't parsing while expanding anymore.  */
 
       if (MEM_P (decl_rtl) && REG_P (XEXP (decl_rtl, 0))){
-         n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 44 %p expr:%p\n",decl_rtl,exp);
-
-          temp = mtcs_explow_validize_mem/*!validize_mem*/(mtcsExplow,decl_rtl);
+         temp = mtcs_explow_validize_mem/*!validize_mem*/(mtcsExplow,decl_rtl);
       }
       /* If DECL_RTL is memory, we are in the normal case and the
      address is not valid, get the address into a register.  */
-
       else if (MEM_P (decl_rtl) && modifier != EXPAND_INITIALIZER){
           if (alt_rtl)
             *alt_rtl = decl_rtl;
           decl_rtl = mtcs_explow_use_anchored_address/*!use_anchored_address*/(mtcsExplow,decl_rtl);
           if (modifier != EXPAND_CONST_ADDRESS && modifier != EXPAND_SUM
               && !mtcs_recog_memory_address_addr_space_p/*!memory_address_addr_space_p*/(mtcsRecog,exp ? DECL_MODE (exp)
-                               : GET_MODE (decl_rtl), XEXP (decl_rtl, 0),mtcs_rtl_get_mem_addr_space/*!MEM_ADDR_SPACE*/(mtcsRTL,decl_rtl)))
-            temp = mtcs_rtl_replace_equiv_address/*!replace_equiv_address*/(mtcsRTL,decl_rtl, copy_rtx (XEXP (decl_rtl, 0)));
+                               : GET_MODE (decl_rtl), XEXP (decl_rtl, 0),
+                                 mtcs_rtl_get_mem_addr_space/*!MEM_ADDR_SPACE*/(mtcsRTL,decl_rtl)))
+            temp = mtcs_rtl_replace_equiv_address/*!replace_equiv_address*/(mtcsRTL,
+                  decl_rtl, copy_rtx (XEXP (decl_rtl, 0)));
+
       }
 
       /* If we got something, return it.  But first, set the alignment
@@ -5535,6 +5487,8 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
                  mtcs_mode_get_alignment/*!GET_MODE_ALIGNMENT*/(mtcsMode,mode))
              temp = expand_misaligned_mem_ref(self,
                    temp, mode, unsignedp,mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL,temp), NULL_RTX, NULL);
+          n_debug("mtcsexpr.c mtcs_expr_expand_expr_real_1 107 declrtl:%p expr:%p mode:%d tempmode:%d\n",
+                decl_rtl,exp,GET_MODE (decl_rtl),GET_MODE (temp));
 
           return EXTEND_BITINT (temp);
       }
@@ -5543,8 +5497,6 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
           dmode = DECL_MODE (exp);
       else
           dmode = TYPE_MODE (TREE_TYPE (ssa_name));
-      n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 55 %p expr:%p dmode:%d\n",decl_rtl,exp,dmode);
-
       /* If the mode of DECL_RTL does not match that of the decl,
      there are two cases: we are dealing with a BLKmode value
      that is returned in a register, or we are dealing with
@@ -5553,26 +5505,20 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
      was already extended.  */
       if (REG_P (decl_rtl) && dmode !=mtcsMode->modes.M_BLKmode && GET_MODE (decl_rtl) != dmode){
           machine_mode pmode;
-          n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 66 %p expr:%p dmode:%d\n",decl_rtl,exp,dmode);
-
           /* Get the signedness to be used for this variable.  Ensure we get
              the same mode we got when the variable was declared.  */
           if (code != SSA_NAME){
-             n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 77 %p expr:%p dmode:%d\n",decl_rtl,exp,dmode);
-
-            pmode = mtcs_mode_promote_decl_mode/*!promote_decl_mode*/(mtcsMode,exp, &unsignedp);
+             n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 108 %p expr:%p dmode:%d\n",decl_rtl,exp,dmode);
+             pmode = mtcs_mode_promote_decl_mode/*!promote_decl_mode*/(mtcsMode,exp, &unsignedp);
           }else if ((g = SSA_NAME_DEF_STMT (ssa_name))  && gimple_code (g) == GIMPLE_CALL && !gimple_call_internal_p (g)){
-             n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 88 %p expr:%p dmode:%p\n",decl_rtl,exp,dmode);
-
-            pmode = mtcs_mode_promote_function_mode/*!promote_function_mode*/(mtcsMode,type, mode, &unsignedp, gimple_call_fntype (g),2);
+             n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 109 %p expr:%p dmode:%p\n",decl_rtl,exp,dmode);
+             pmode = mtcs_mode_promote_function_mode/*!promote_function_mode*/(mtcsMode,
+                   type, mode, &unsignedp, gimple_call_fntype (g),2);
           }else{
-             n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 99 %p expr:%p dmode:%d\n",decl_rtl,exp,dmode);
-
-            pmode = mtcs_mode_promote_ssa_mode/*!promote_ssa_mode*/(mtcsMode,ssa_name, &unsignedp);
+             n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 110 %p expr:%p dmode:%d\n",decl_rtl,exp,dmode);
+             pmode = mtcs_mode_promote_ssa_mode/*!promote_ssa_mode*/(mtcsMode,ssa_name, &unsignedp);
           }
           gcc_assert (GET_MODE (decl_rtl) == pmode);
-          n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 100 %p expr:%p dmode:%d\n",decl_rtl,exp,pmode);
-
           /* Some ABIs require scalar floating point modes to be passed
              in a wider scalar integer mode.  We need to explicitly
              truncate to an integer mode of the correct precision before
@@ -5580,9 +5526,8 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
           if (mtcs_mode_is_scalar_float_p/*!SCALAR_FLOAT_MODE_P*/(mtcsMode,mode)
                   && mtcs_mode_is_scalar_int_p/*!SCALAR_INT_MODE_P*/(mtcsMode,pmode)
                   && known_lt (mtcs_mode_get_size/*!GET_MODE_SIZE*/(mtcsMode,mode), mtcs_mode_get_size/*!GET_MODE_SIZE*/(mtcsMode,pmode))){
-             n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 expand_decl_rtl 101 %p expr:%p dmode:%d\n",decl_rtl,exp,pmode);
-
-            return mtcs_expr_convert_wider_int_to_float/*!convert_wider_int_to_float*/(self,mode, pmode, decl_rtl);
+             n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 111 %p expr:%p dmode:%d\n",decl_rtl,exp,pmode);
+             return mtcs_expr_convert_wider_int_to_float/*!convert_wider_int_to_float*/(self,mode, pmode, decl_rtl);
           }
 
           temp = gen_lowpart_SUBREG (mode, decl_rtl);
@@ -5590,7 +5535,6 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
           SUBREG_PROMOTED_SET (temp, unsignedp);
           return EXTEND_BITINT (temp);
       }
-
       return EXTEND_BITINT (decl_rtl);
 
     case INTEGER_CST:
@@ -5613,10 +5557,8 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
            the former to the latter according to the signedness of the
            type.  */
        // scalarIntMode=mtcs_mode_host2device_scalar_int/*!SCALAR_INT_TYPE_MODE*/(mtcsMode,type);
-        n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 22aa 整形常数 变量处理 exp:%p %d %d\n",exp,mode,TYPE_MODE(type));
-
+        n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 112 整形常数 变量处理 exp:%p %d %d\n",exp,mode,TYPE_MODE(type));
         scalarIntMode=mtcs_mode_scalar_int_type_mode/*!SCALAR_INT_TYPE_MODE*/(mtcsMode,type);
-        n_debug("mtcsexpr.c  mtcs_expr_expand_expr_real_1 22 整形常数 变量处理 exp:%p scalarIntMode:%d\n",exp,scalarIntMode);
         temp = mtcs_rtl_immed_wide_int_const/*!immed_wide_int_const*/(mtcsRTL,
                 wi::to_wide (exp, mtcs_mode_get_precision/*!GET_MODE_PRECISION*/(mtcsMode,
                       scalarIntMode)), scalarIntMode);
@@ -5786,7 +5728,8 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
             poly_uint64 type_size;
             if (known_eq (offset, 0)  && !reverse  && poly_int_tree_p (TYPE_SIZE (type), &type_size)
                     && known_eq (mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,DECL_MODE (base)), type_size))
-              return mtcs_expr_expand_expr/*!expand_expr*/(self,build1 (VIEW_CONVERT_EXPR, type, base),target, tmode, modifier);
+              return mtcs_expr_expand_expr/*!expand_expr*/(self,
+                    build1 (VIEW_CONVERT_EXPR, type, base),target, tmode, modifier);
 
             typeMode=mtcs_mode_host2device_by_tree(mtcsMode,type,TYPE_MODE (type));
             declMode=mtcs_mode_host2device_by_tree(mtcsMode,base,DECL_MODE (base));
@@ -5952,6 +5895,7 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
         rtx orig_op0, memloc;
         bool clear_mem_expr = false;
         bool must_force_mem;
+
         /* If we got back the original object, something is wrong.  Perhaps
            we are evaluating an expression too early.  In any event, don't
            infinitely recurse.  */
@@ -5986,9 +5930,9 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
             && TREE_CODE (TYPE_SIZE (TREE_TYPE (tem))) != INTEGER_CST
             && modifier != EXPAND_STACK_PARM ? target : NULL_RTX;
 
-        orig_op0 = op0 =  mtcs_expr_expand_expr_real/*!expand_expr_real*/(self,tem, tem_target, VOIDmode, tem_modifier, NULL,true);
-
-        /* If the field has a mode, we want to access it in the
+        orig_op0 = op0 =  mtcs_expr_expand_expr_real/*!expand_expr_real*/(self,
+              tem, tem_target, VOIDmode, tem_modifier, NULL,true);
+          /* If the field has a mode, we want to access it in the
            field's mode, not the computed mode.
            If a MEM has VOIDmode (external with incomplete type),
            use BLKmode for it instead.  */
@@ -6011,8 +5955,11 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
               && known_eq (bitsize, mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,GET_MODE (op0)))
               && mtcs_mode_is_complex_p/*!COMPLEX_MODE_P*/(mtcsMode,mode1)
               && mtcs_mode_is_complex_p/*!COMPLEX_MODE_P*/(mtcsMode,GET_MODE (op0))
-              && (mtcs_mode_get_precision/*!GET_MODE_PRECISION*/(mtcsMode,mtcs_mode_get_inner/*!GET_MODE_INNER*/(mtcsMode,mode1))
-                == mtcs_mode_get_precision/*!GET_MODE_PRECISION*/(mtcsMode,mtcs_mode_get_inner/*!GET_MODE_INNER*/(mtcsMode,GET_MODE (op0))))){
+              && (mtcs_mode_get_precision/*!GET_MODE_PRECISION*/(mtcsMode,
+                    mtcs_mode_get_inner/*!GET_MODE_INNER*/(mtcsMode,mode1))
+                == mtcs_mode_get_precision/*!GET_MODE_PRECISION*/(mtcsMode,
+                      mtcs_mode_get_inner/*!GET_MODE_INNER*/(mtcsMode,GET_MODE (op0))))){
+
                 if (reversep)
                   op0 = mtcs_expmed_flip_storage_order/*!flip_storage_order*/(mtcsExpmed,GET_MODE (op0), op0);
                 if (mode1 != GET_MODE (op0)){
@@ -6036,8 +5983,8 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
                 }
                 return op0;
             }
-            if (known_eq (bitpos, 0) && known_eq (bitsize, mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,GET_MODE (XEXP (op0, 0))))
-                  && maybe_ne (bitsize, 0)){
+            if (known_eq (bitpos, 0) && known_eq (bitsize, mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,
+                  GET_MODE (XEXP (op0, 0)))) && maybe_ne (bitsize, 0)){
                 op0 = XEXP (op0, 0);
                 mode2 = GET_MODE (op0);
             }else if (known_eq (bitpos,mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,GET_MODE (XEXP (op0, 0))))
@@ -6139,7 +6086,8 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
                fetch it as a bit field.  */
             || (mode1 != mtcsMode->modes.M_BLKmode
             && (((MEM_P (op0)
-                  ? mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL, op0) < mtcs_mode_get_alignment/*!GET_MODE_ALIGNMENT*/(mtcsMode,mode1)
+                  ? mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL, op0)
+                        < mtcs_mode_get_alignment/*!GET_MODE_ALIGNMENT*/(mtcsMode,mode1)
                 || !multiple_p (bitpos, mtcs_mode_get_alignment/*!GET_MODE_ALIGNMENT*/(mtcsMode,mode1))
                   : TYPE_ALIGN (TREE_TYPE (tem)) < mtcs_mode_get_alignment/*!GET_MODE_ALIGNMENT*/(mtcsMode,mode)
                 || !multiple_p (bitpos, mtcs_mode_get_alignment/*!GET_MODE_ALIGNMENT*/(mtcsMode,mode)))
@@ -6157,7 +6105,6 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
             && TYPE_SIZE (TREE_TYPE (exp))
             && poly_int_tree_p (TYPE_SIZE (TREE_TYPE (exp)))
             && maybe_ne (wi::to_poly_offset (TYPE_SIZE (TREE_TYPE (exp))),bitsize))){
-
                 machine_mode ext_mode = mode;
                 if (ext_mode == mtcsMode->modes.M_BLKmode  && ! (target != 0 && MEM_P (op0)
                       && MEM_P (target)  && multiple_p (bitpos, BITS_PER_UNIT)))
@@ -6185,7 +6132,6 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
 
                     return target;
                 }
-
                 /* If we have nothing to extract, the result will be 0 for targets
                    with SHIFT_COUNT_TRUNCATED == 0 and garbage otherwise.  Always
                    return 0 for the sake of consistency, as reading a zero-sized
@@ -6194,9 +6140,9 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
                   return const0_rtx;
 
                 op0 = mtcs_explow_validize_mem/*!validize_mem*/(mtcsExplow,op0);
-
                 if (MEM_P (op0) && REG_P (XEXP (op0, 0)))
-                    mtcs_rtl_mark_reg_pointer/*!mark_reg_pointer*/(mtcsRTL,XEXP (op0, 0), mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL, op0));
+                    mtcs_rtl_mark_reg_pointer/*!mark_reg_pointer*/(mtcsRTL,
+                          XEXP (op0, 0), mtcs_rtl_get_mem_align/*!MEM_ALIGN*/(mtcsRTL, op0));
 
                 /* If the result has aggregate type and the extraction is done in
                    an integral mode, then the field may be not aligned on a byte
@@ -6207,8 +6153,10 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
                   reversep = TYPE_REVERSE_STORAGE_ORDER (type);
 
                 gcc_checking_assert (known_ge (bitpos, 0));
-                op0 = mtcs_expmed_extract_bit_field/*!extract_bit_field*/(mtcsExpmed,op0, bitsize, bitpos, unsignedp,
-                             (modifier == EXPAND_STACK_PARM? NULL_RTX : target), ext_mode, ext_mode, reversep, alt_rtl);
+                op0 = mtcs_expmed_extract_bit_field/*!extract_bit_field*/(mtcsExpmed,
+                      op0, bitsize, bitpos, unsignedp,
+                      (modifier == EXPAND_STACK_PARM? NULL_RTX : target),
+                      ext_mode, ext_mode, reversep, alt_rtl);
 
                 /* If the result has aggregate type and the mode of OP0 is an
                    integral mode then, if BITSIZE is narrower than this mode
@@ -6216,12 +6164,14 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
                    into the high-order bits.  And we must also put it back
                    into memory order if it has been previously reversed.  */
                 scalar_int_mode op0_mode;
-                if (AGGREGATE_TYPE_P (type) && mtcs_mode_is_int_mode/*!is_int_mode*/(mtcsMode,GET_MODE (op0), &op0_mode)){
+                if (AGGREGATE_TYPE_P (type)
+                      && mtcs_mode_is_int_mode/*!is_int_mode*/(mtcsMode,GET_MODE (op0), &op0_mode)){
                     HOST_WIDE_INT size = mtcs_mode_get_bitsize/*!GET_MODE_BITSIZE*/(mtcsMode,op0_mode);
 
                     gcc_checking_assert (known_le (bitsize, size));
                     if (maybe_lt (bitsize, size) && reversep ? !BYTES_BIG_ENDIAN : BYTES_BIG_ENDIAN)
-                      op0 = mtcs_expmed_expand_shift/*!expand_shift*/(mtcsExpmed,LSHIFT_EXPR, op0_mode, op0,size - bitsize, op0, 1);
+                      op0 = mtcs_expmed_expand_shift/*!expand_shift*/(mtcsExpmed,
+                            LSHIFT_EXPR, op0_mode, op0,size - bitsize, op0, 1);
 
                     if (reversep)
                       op0 = mtcs_expmed_flip_storage_order/*!flip_storage_order*/(mtcsExpmed,op0_mode, op0);
@@ -6245,13 +6195,13 @@ rtx mtcs_expr_expand_expr_real_1 (MtcsExpr *self,tree exp, rtx target, machine_m
            now as well.  */
         if (mode == mtcsMode->modes.M_BLKmode)
           mode1 = mtcsMode->modes.M_BLKmode;
-
         /* Get a reference to just this component.  */
         bytepos = bits_to_bytes_round_down (bitpos);
         if (modifier == EXPAND_CONST_ADDRESS || modifier == EXPAND_SUM || modifier == EXPAND_INITIALIZER)
           op0 = mtcs_rtl_adjust_address_nv/*!adjust_address_nv*/(mtcsRTL,op0, mode1, bytepos);
         else
           op0 =  mtcs_rtl_adjust_address/*!adjust_address*/(mtcsRTL,op0, mode1, bytepos);
+
 
         if (op0 == orig_op0)
           op0 = copy_rtx (op0);
@@ -6629,7 +6579,8 @@ void mtcs_expr_write_complex_part (MtcsExpr *self,rtx cplx, rtx val, bool imag_p
      adjust_address_nv.  Instead of preparing fallback support for an
      invalid address, we call adjust_address_nv directly.  */
   if (MEM_P (cplx)){
-      mtcs_expr_emit_move_insn(self,mtcs_rtl_adjust_address_nv(mtcsRTL,cplx, imode,imag_p ? mtcs_mode_get_size(mtcsMode,imode) : 0),val);
+      mtcs_expr_emit_move_insn(self,mtcs_rtl_adjust_address_nv(mtcsRTL,
+            cplx, imode,imag_p ? mtcs_mode_get_size(mtcsMode,imode) : 0),val);
       return;
   }
 
@@ -6737,7 +6688,7 @@ rtx mtcs_expr_clear_storage(MtcsExpr *self,rtx object, rtx size, enum block_op_m
     min = max = UINTVAL (size);
   else
     max = mtcs_mode_get_mask/*!GET_MODE_MASK*/(mtcsMode,GET_MODE (size));
-  return clear_storage_hints (object, size, method, 0, -1, min, max, max, 0);
+  return mtcs_expr_clear_storage_hints/*!clear_storage_hints*/(self,object, size, method, 0, -1, min, max, max, 0);
 }
 
 
@@ -8051,10 +8002,8 @@ rtx mtcs_expr_store_expr (MtcsExpr *self,tree exp, rtx target, int call_param_p,
   rtx alt_rtl = NULL_RTX;
   location_t loc = curr_insn_location ();
   bool shortened_string_cst = false;
-  n_debug("mtcsexpr.c mtcs_expr_store_expr 00 打印 target\n");
-  mtcs_print_rtl(stderr,target);
+
   if (VOID_TYPE_P (TREE_TYPE (exp))){
-     n_debug("mtcsexpr.c mtcs_expr_store_expr 11 VOID_TYPE_P\n");
       /* C++ can generate ?: expressions with a throw expression in one
      branch and an rvalue in the other. Here, we resolve attempts to
      store the throw expression's nonexistent result.  */
@@ -8063,14 +8012,12 @@ rtx mtcs_expr_store_expr (MtcsExpr *self,tree exp, rtx target, int call_param_p,
       return NULL_RTX;
   }
   if (TREE_CODE (exp) == COMPOUND_EXPR){
-     n_debug("mtcsexpr.c mtcs_expr_store_expr 22 COMPOUND_EXPR\n");
       /* Perform first part of compound expression, then assign from second
      part.  */
       mtcs_expr_expand_expr/*!expand_expr*/(self,TREE_OPERAND (exp, 0), const0_rtx, VOIDmode,
            call_param_p ? EXPAND_STACK_PARM : EXPAND_NORMAL);
       return mtcs_expr_store_expr/*!store_expr*/(self,TREE_OPERAND (exp, 1), target,call_param_p, nontemporal, reverse);
   }else if (TREE_CODE (exp) == COND_EXPR && GET_MODE (target) ==mtcsMode->modes.M_BLKmode){
-     n_debug("mtcsexpr.c mtcs_expr_store_expr 33 COND_EXPR\n");
       /* For conditional expression, get safe form of the target.  Then
      test the condition, doing the appropriate assignment on either
      side.  This avoids the creation of unnecessary temporaries.
@@ -8093,7 +8040,6 @@ rtx mtcs_expr_store_expr (MtcsExpr *self,tree exp, rtx target, int call_param_p,
 
       return NULL_RTX;
   }else if (GET_CODE (target) == SUBREG && SUBREG_PROMOTED_VAR_P (target)){
-     n_debug("mtcsexpr.c mtcs_expr_store_expr 44 SUBREG\n");
     /* If this is a scalar in a register that is stored in a wider mode
        than the declared mode, compute the result into its declared mode
        and then convert to the wider mode.  Our value is the computed
@@ -8146,8 +8092,6 @@ rtx mtcs_expr_store_expr (MtcsExpr *self,tree exp, rtx target, int call_param_p,
         && integer_zerop (TREE_OPERAND (exp, 1))))
         && !nontemporal && !call_param_p
         && MEM_P (target)){
-     n_debug("mtcsexpr.c mtcs_expr_store_expr 55 STRING_CST MEM_REF %s\n",get_tree_code_name(TREE_CODE (exp)));
-
       /* Optimize initialization of an array with a STRING_CST.  */
       HOST_WIDE_INT exp_len, str_copy_len;
       rtx dest_mem;
@@ -8197,8 +8141,6 @@ rtx mtcs_expr_store_expr (MtcsExpr *self,tree exp, rtx target, int call_param_p,
       return NULL_RTX;
   }else{
       rtx tmp_target;
-      n_debug("mtcsexpr.c mtcs_expr_store_expr 66 \n");
-
 normal_expr:
       /* If we want to use a nontemporal or a reverse order store, force the
      value into a register first.  */
@@ -8222,9 +8164,10 @@ normal_expr:
               shortened_string_cst = true;
             }
       }
-      n_debug("mtcsexpr.c mtcs_expr_store_expr 77 \n");
+
       temp = mtcs_expr_expand_expr_real/*!expand_expr_real*/(self,rexp, tmp_target, GET_MODE (target),
                    (call_param_p ? EXPAND_STACK_PARM : EXPAND_NORMAL),&alt_rtl, false);
+
       if (shortened_string_cst){
           gcc_assert (MEM_P (temp));
           temp = mtcs_rtl_change_address/*!change_address*/(mtcsRTL,temp,mtcsMode->modes.M_BLKmode, NULL_RTX);
@@ -8237,8 +8180,6 @@ normal_expr:
      only a word-sized value.  */
   if (CONSTANT_P (temp) && GET_MODE (temp) == VOIDmode
       && TREE_CODE (exp) != ERROR_MARK  && GET_MODE (target) != TYPE_MODE (TREE_TYPE (exp))){
-     n_debug("mtcsexpr.c mtcs_expr_store_expr 88 \n");
-
       gcc_assert (!shortened_string_cst);
       if (mtcs_mode_get_class/*GET_MODE_CLASS*/(mtcsMode,GET_MODE (target))
          != mtcs_mode_get_class/*GET_MODE_CLASS*/(mtcsMode,TYPE_MODE (TREE_TYPE (exp)))
@@ -8287,8 +8228,6 @@ normal_expr:
      expr_size-hook must not be given objects that are not
      supposed to be bit-copied or bit-initialized.  */
       && mtcs_expr_expr_size/*!expr_size*/(self,exp) != const0_rtx){
-     n_debug("mtcsexpr.c mtcs_expr_store_expr 99 \n");
-
       if (GET_MODE (temp) != GET_MODE (target) && GET_MODE (temp) != VOIDmode){
           gcc_assert (!shortened_string_cst);
           if (GET_MODE (target) == mtcsMode->modes.M_BLKmode){
@@ -10158,7 +10097,6 @@ rtx mtcs_expr_expand_expr_real_2 (MtcsExpr *self,sepops ops, rtx target, machine
    mode = TYPE_MODE (type);
    unsignedp = TYPE_UNSIGNED (type);
    n_debug("mtcsexpr.c mtcs_expr_expand_expr_real_2 00 mode:%d target:%p code:%s\n",mode,target,get_tree_code_name(code));
-   aet_print_tree(type);
    treeop0 = ops->op0;
    treeop1 = ops->op1;
    treeop2 = ops->op2;
@@ -12403,11 +12341,7 @@ tree mtcs_expr_get_inner_reference (MtcsExpr *self,tree exp, poly_int64 *pbitsiz
          {
             tree field = TREE_OPERAND (exp, 1);
             tree this_offset =mtcs_tree_component_ref_field_offset/*!component_ref_field_offset*/(mtcsTree,exp);
-            aet_print_tree(exp);
-            aet_print_tree(this_offset);
-            aet_print_tree(field);
-
-            /* If this field hasn't been filled in yet, don't go past it.
+             /* If this field hasn't been filled in yet, don't go past it.
             This should only happen when folding expressions made during
             type construction.  */
             if (this_offset == 0)

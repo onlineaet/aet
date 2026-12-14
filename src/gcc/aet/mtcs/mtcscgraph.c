@@ -341,9 +341,11 @@ bool mtcs_cgraph_get_untransformed_body(MtcsCgraph *self,struct cgraph_node *nod
   /* Check if body is already there.  Either we have gimple body or
   the function is thunk and in that case we set DECL_ARGUMENTS.  */
   if (DECL_ARGUMENTS (decl) || gimple_has_body_p (decl)){
-     n_debug("mtcscgraph.c get_untransformed_body 00 已经有参数或函数体不需要从lto解析了 name:%s\n",name);
+     n_debug("mtcscgraph.c get_untransformed_body 00 已经有参数或函数体不需要从lto解析了 name:%s this:%p p:%p\n",
+           node->name(),node,p);
+     return false;
   }
-  gcc_assert (opts->x_in_lto_p/*!&& !DECL_RESULT (decl)*/);
+  gcc_assert (opts->x_in_lto_p && !DECL_RESULT (decl));
   name = IDENTIFIER_POINTER (DECL_ASSEMBLER_NAME (decl));
   n_debug("mtcscgraph.c get_untransformed_body 00 name:%s\n",name);
   tree fn_decl = node->decl;

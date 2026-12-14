@@ -73,6 +73,7 @@
 #include "mtcsexplow.h"
 #include "mtcstarget.h"
 #include "mtcsasm.h"
+#include "mtcsprintrtl.h"
 
 //原型 adjust_stack_1 explow.cc
 static void adjust_stack_1 (MtcsExplow *self,rtx adjust, bool anti_p);
@@ -446,7 +447,8 @@ rtx mtcs_explow_memory_address_addr_space (MtcsExplow *self,machine_mode mode, r
 rtx mtcs_explow_convert_memory_address_addr_space_1 (MtcsExplow *self,scalar_int_mode to_mode ATTRIBUTE_UNUSED,
                      rtx x, addr_space_t as ATTRIBUTE_UNUSED, bool in_const ATTRIBUTE_UNUSED,bool no_emit ATTRIBUTE_UNUSED)
 {
-      n_debug("mtcsexplow.c mtcs_explow_convert_memory_address_addr_space_1 00 %d %d\n",GET_MODE (x),to_mode);
+      n_debug("mtcsexplow.c mtcs_explow_convert_memory_address_addr_space_1 00 x:%p mode:%d to_mode:%d\n",
+            x,GET_MODE (x),to_mode);
       gcc_assert (GET_MODE (x) == to_mode || GET_MODE (x) == VOIDmode);
       return x;
 //#ifndef POINTERS_EXTEND_UNSIGNED
@@ -567,14 +569,11 @@ rtx mtcs_explow_convert_memory_address_addr_space_1 (MtcsExplow *self,scalar_int
 //#endif /* defined(POINTERS_EXTEND_UNSIGNED) */
 }
 
-
-
 //原型 rtl.h explow.cc
 rtx  mtcs_explow_convert_memory_address_addr_space (MtcsExplow *self,scalar_int_mode to_mode, rtx x,addr_space_t as)
 {
   return mtcs_explow_convert_memory_address_addr_space_1 (self,to_mode, x, as, false, false);
 }
-
 
 /* If X is a sum, return a new sum like X but lacking any constant terms.
    Add all the removed constant terms into *CONSTPTR.

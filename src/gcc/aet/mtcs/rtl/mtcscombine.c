@@ -854,7 +854,6 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
    rtl_hooks.reg_truncated_to_mode = rtl_hooks_reg_truncated_to_mode;
 
    self->reg_stat.safe_grow_cleared (nregs, true);
-   n_debug("mtcscombine.c  combine_instructions 00 nregs:%d\n",nregs);
 
    mtcs_recog_init_recog_no_volatile/*!init_recog_no_volatile*/(mtcsRecog);
 
@@ -877,8 +876,6 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
 
    Also set any known values so that we can use it while searching
    for what bits are known to be set.  */
-   n_debug("mtcscombine.c combine_instructions 11\n");
-
    setup_incoming_promotions(self,first);
    /* Allow the entry block and the first block to fall into the same EBB.
    Conceptually the incoming promotions are assigned to the entry block.  */
@@ -921,7 +918,6 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
    }
 
    self->nonzero_sign_valid = 1;
-   n_debug("mtcscombine.c  combine_instructions 22\n");
 
    /* Now scan all the insns in forward order.  */
    self->label_tick = self->label_tick_ebb_start = 1;
@@ -969,7 +965,6 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
          narrower modes.  This could help turning TRUNCATEs
          into SUBREGs.  */
          note_uses (&PATTERN (insn), record_truncated_values, (void *)self/*!NULL*/);
-         n_debug("mtcscombine.c  combine_instructions 22aa\n");
 
          /* Try this insn with each insn it links back to.  */
 
@@ -980,8 +975,6 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
             }
 
          /* Try each sequence of three linked insns ending with this one.  */
-         n_debug("mtcscombine.c  combine_instructions 33 max_combine:%d\n",max_combine);
-
          if (max_combine >= 3)
             FOR_EACH_LOG_LINK (links, insn){
                rtx_insn *link = links->insn;
@@ -997,7 +990,6 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
                      goto retry;
                   }
             }
-         n_debug("mtcscombine.c  combine_instructions 33aa max_combine:%d\n",max_combine);
 
          /* Try combining an insn with two different insns whose results it
          uses.  */
@@ -1008,7 +1000,6 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
                      statistics_counter_event (cfun, "three-insn combine", 1);
                      goto retry;
                   }
-         n_debug("mtcscombine.c  combine_instructions 44\n");
 
          /* Try four-instruction combinations.  */
          if (max_combine >= 4)
@@ -1029,16 +1020,17 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
                   FOR_EACH_LOG_LINK (nextlinks, link1){
                      n_debug("mtcscombine.cc combine_instructions 44aa 进入 try_combine I0 -> I1 -> I2 -> I3\n");
 
-                     if ((next = try_combine(self,insn, link, link1,nextlinks->insn, &new_direct_jump_p,last_combined_insn)) != 0){
+                     if ((next = try_combine(self,insn, link, link1,
+                           nextlinks->insn, &new_direct_jump_p,last_combined_insn)) != 0){
                         n_debug("mtcscombine.cc combine_instructions 44bb 进入 try_combine I0 -> I1 -> I2 -> I3\n");
-
                         statistics_counter_event (cfun, "four-insn combine", 1);
                         goto retry;
                      }
                   }
                   /* I0, I1 -> I2, I2 -> I3.  */
                   for (nextlinks = next1->next; nextlinks; nextlinks = nextlinks->next)
-                     if ((next = try_combine(self,insn, link, link1,nextlinks->insn, &new_direct_jump_p,last_combined_insn)) != 0){
+                     if ((next = try_combine(self,insn, link, link1,
+                           nextlinks->insn, &new_direct_jump_p,last_combined_insn)) != 0){
                         statistics_counter_event (cfun, "four-insn combine", 1);
                         goto retry;
                      }
@@ -1050,19 +1042,20 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
                      continue;
                   /* I0 -> I2; I1, I2 -> I3.  */
                   FOR_EACH_LOG_LINK (nextlinks, link)
-                     if ((next = try_combine(self,insn, link, link1, nextlinks->insn,&new_direct_jump_p,last_combined_insn)) != 0){
+                     if ((next = try_combine(self,insn, link, link1,
+                           nextlinks->insn,&new_direct_jump_p,last_combined_insn)) != 0){
                         statistics_counter_event (cfun, "four-insn combine", 1);
                         goto retry;
                      }
                   /* I0 -> I1; I1, I2 -> I3.  */
                   FOR_EACH_LOG_LINK (nextlinks, link1)
-                     if ((next = try_combine(self,insn, link, link1,nextlinks->insn, &new_direct_jump_p, last_combined_insn)) != 0){
+                     if ((next = try_combine(self,insn, link,
+                           link1,nextlinks->insn, &new_direct_jump_p, last_combined_insn)) != 0){
                         statistics_counter_event (cfun, "four-insn combine", 1);
                         goto retry;
                      }
                }
             }
-         n_debug("mtcscombine.c  combine_instructions 55\n");
 
          /* Try this insn with each REG_EQUAL note it links back to.  */
          FOR_EACH_LOG_LINK (links, insn){
@@ -1105,8 +1098,6 @@ static bool combine_instructions (MtcsCombine *self,rtx_insn *f, unsigned int nr
 
          if (!NOTE_P (insn))
             record_dead_and_set_regs(self,insn);
-         n_debug("mtcscombine.c  combine_instructions 66\n");
-         testprint();
 retry:
          ;
       }
@@ -2937,23 +2928,13 @@ static rtx_insn * try_combine (MtcsCombine *self,rtx_insn *i3, rtx_insn *i2, rtx
          }
 
          self->subst_low_luid = DF_INSN_LUID (i2);
-         n_debug("mtcscombine.c try_combine xx old i2src \n");
-         mtcs_print_rtl_single(stderr,i2src);
-
          i2src = subst(self,i2src, pc_rtx, pc_rtx, false, false, false);
-         n_debug("mtcscombine.c try_combine xx new i2src \n");
-         mtcs_print_rtl_single(stderr,i2src);
-
       }
       printbb("66bb",i3,i2);
 
 
       self->n_occurrences = 0;      /* `subst' counts here */
       self->subst_low_luid = DF_INSN_LUID (i2);
-      n_debug("mtcscombine.c 66bb--- i3:%p i2:%p PATTERN (i3):%p i2dest:%p i2src:%p\n",i3,i2,PATTERN (i3),i2dest,i2src);
-      mtcs_print_rtl_single(stderr,PATTERN (i3));
-      mtcs_print_rtl_single(stderr,i2dest);
-      mtcs_print_rtl_single(stderr,i2src);
 
       //debug_subst=1;
 
@@ -2969,7 +2950,6 @@ static rtx_insn * try_combine (MtcsCombine *self,rtx_insn *i3, rtx_insn *i2, rtx
 
       mtcs_print_rtl_single(stderr,PATTERN (i3));
       printbb("66cc",i3,i2);
-
 
       /* Record whether I2's body now appears within I3's body.  */
       i2_is_used = self->n_occurrences;
@@ -3111,12 +3091,8 @@ static rtx_insn * try_combine (MtcsCombine *self,rtx_insn *i3, rtx_insn *i2, rtx
    printbb("100",i3,i2);
 
 validate_replacement:
-
-   printbb("validate_replacement 101 ",i3,i2);
-
    /* Note which hard regs this insn has as inputs.  */
    mark_used_regs_combine(self,newpat);
-
    /* If recog_for_combine fails, it strips existing clobbers.  If we'll
    consider splitting this pattern, we might need these clobbers.  */
    if (i1 && GET_CODE (newpat) == PARALLEL && GET_CODE (XVECEXP (newpat, 0, XVECLEN (newpat, 0) - 1)) == CLOBBER){
@@ -3178,8 +3154,6 @@ validate_replacement:
       if (insn_code_number < 0)
          newpat = oldpat;
    }
-   printbb("validate_replacement 102 ",i3,i2);
-
    /* Is the result of combination a valid instruction?  */
    if (insn_code_number < 0)
       insn_code_number = recog_for_combine(self,&newpat, i3, &new_i3_notes);
@@ -3690,7 +3664,6 @@ validate_replacement:
       undo_all(self);
       return 0;
    }
-   printbb("validate_replacement 111 ",i3,i2);
 
    if (MAY_HAVE_DEBUG_BIND_INSNS){
       struct undo *undo;
@@ -3754,8 +3727,6 @@ validate_replacement:
       PATTERN (i3) = newpat;
       adjust_for_new_dest(self,i3);
    }
-   printbb("validate_replacement 112 ",i3,i2);
-
    bool only_i3_changed = !i0 && !i1 && rtx_equal_p (newi2pat, PATTERN (i2));
 
    /* If only i3 has changed, any split of the combined instruction just
@@ -3766,12 +3737,9 @@ validate_replacement:
 
    /* We now know that we can do this combination.  Merge the insns and
    update the status of registers and LOG_LINKS.  */
-
    if (self->undobuf.other_insn){
       rtx note, next;
-
       PATTERN (self->undobuf.other_insn) = other_pat;
-
       /* If any of the notes in OTHER_INSN were REG_DEAD or REG_UNUSED,
       ensure that they are still valid.  Then add any non-duplicate
       notes added by recog_for_combine.  */
@@ -3797,8 +3765,6 @@ validate_replacement:
       distribute_notes(self,new_other_notes, self->undobuf.other_insn,
             self->undobuf.other_insn, NULL, NULL_RTX, NULL_RTX, NULL_RTX);
    }
-   printbb("validate_replacement 113 ",i3,i2);
-
    if (swap_i2i3){
       /* I3 now uses what used to be its destination and which is now
       I2's destination.  This requires us to do a few adjustments.  */
@@ -3809,11 +3775,9 @@ validate_replacement:
    if (swap_i2i3 || split_i2i3){
       /* We might need a LOG_LINK from I3 to I2.  But then we used to
       have one, so we still will.
-
       However, some later insn might be using I2's dest and have
       a LOG_LINK pointing at I3.  We should change it to point at
       I2 instead.  */
-
       /* newi2pat is usually a SET here; however, recog_for_combine might
       have added some clobbers.  */
       rtx x = newi2pat;
@@ -3838,8 +3802,6 @@ validate_replacement:
          }
       }
    }
-   printbb("validate_replacement 113aa ",i3,i2);
-
    {
       rtx i3notes, i2notes, i1notes = 0, i0notes = 0;
       struct insn_link *i3links, *i2links, *i1links = 0, *i0links = 0;
@@ -3935,8 +3897,6 @@ validate_replacement:
 
       if (self->undobuf.other_insn)
          INSN_CODE (self->undobuf.other_insn) = other_code_number;
-      printbb("validate_replacement 113bb ",i3,i2);
-
       /* We had one special case above where I2 had more than one set and
       we replaced a destination of one of those sets with the destination
       of I3.  In that case, we have to update LOG_LINKS of insns later
@@ -4045,8 +4005,6 @@ validate_replacement:
       in that case, it might delete I2.  Similarly for I2 and I1.
       Show an additional death due to the REG_DEAD note we make here.  If
       we discard it in distribute_notes, we will decrement it again.  */
-      printbb("validate_replacement 113cc ",i3,i2);
-
       if (i3dest_killed){
          rtx new_note = alloc_reg_note (REG_DEAD, i3dest_killed, NULL_RTX);
          if (newi2pat && mtcs_rtlanal_reg_set_p/*!reg_set_p*/(mtcsRtlanal,i3dest_killed, newi2pat))
@@ -4113,8 +4071,6 @@ validate_replacement:
          && ! i2dest_in_i2src  && REGNO (i2dest) < self->reg_n_sets_max)
             INC_REG_N_SETS (REGNO (i2dest), -1);
       }
-      printbb("validate_replacement 113dd ",i3,i2);
-
       if (i1 && REG_P (i1dest)){
          struct insn_link *link;
          rtx_insn *i1_insn = 0;
@@ -4264,7 +4220,6 @@ validate_replacement:
    return ret;
 }
 
-
 /* Get a marker for undoing to the current state.  */
 static void * get_undo_marker (MtcsCombine *self)
 {
@@ -4272,7 +4227,6 @@ static void * get_undo_marker (MtcsCombine *self)
 }
 
 /* Undo the modifications up to the marker.  */
-
 static void undo_to_marker (MtcsCombine *self,void *marker)
 {
    MtcsMode *mtcsMode=MTCS_GET_MODE_OBJECT(self);
@@ -5041,22 +4995,17 @@ static rtx subst (MtcsCombine *self,rtx x, rtx from, rtx to, bool in_dest, bool 
    for (i = 0; i < 4; i++){
       /* If X is sufficiently simple, don't bother trying to do anything
       with it.  */
-      if (code != CONST_INT && code != REG && code != CLOBBER){
-         n_debug("mtcscombine.c subst 调用 combine_simplify_rtx x:%p\n",x);
-         mtcs_print_rtl(stderr,x);
+      if (code != CONST_INT && code != REG && code != CLOBBER)
          x = combine_simplify_rtx(self,x, op0_mode, in_dest, in_cond);
-      }
+
       if (GET_CODE (x) == code)
          break;
 
       code = GET_CODE (x);
-
       /* We no longer know the original mode of operand 0 since we
       have changed the form of X)  */
       op0_mode = VOIDmode;
    }
-   printsubst("99",x,from,to,in_dest,in_cond,unique_copy);
-
    return x;
 }
 
@@ -5151,8 +5100,6 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
    /* If this is a commutative operation, put a constant last and a complex
    expression first.  We don't need to do this for comparisons here.  */
    maybe_swap_commutative_operands(self,x);
-   n_debug("mtcscombine.c combine_simplify_rtx 00 mode:%d in_dest:%d in_cond:%d code:%d %s\n",
-         mode,in_dest,in_cond,code,GET_RTX_NAME(code));
 
    /* Try to fold this expression in case we have constants that weren't
    present before.  */
@@ -5161,17 +5108,14 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
       case RTX_UNARY:
          if (op0_mode == VOIDmode)
             op0_mode = GET_MODE (XEXP (x, 0));
-         n_debug("mtcscombine.c combine_simplify_rtx 11 op0_mode:%d code:%d %s\n",op0_mode,code,GET_RTX_NAME(code));
          temp = mtcs_simplify_rtx_unary_operation/*!simplify_unary_operation*/(mtcsSimplifyRtx,
                code, mode, XEXP (x, 0), op0_mode);
+         mtcs_print_rtl(stderr,temp);
          break;
       case RTX_COMPARE:
       case RTX_COMM_COMPARE:
       {
          machine_mode cmp_mode = GET_MODE (XEXP (x, 0));
-         n_debug("mtcscombine.c combine_simplify_rtx 22 op0_mode:%d cmp_mode:%d code:%d %s\n",
-               op0_mode,cmp_mode,code,GET_RTX_NAME(code));
-
          if (cmp_mode == VOIDmode){
             cmp_mode = GET_MODE (XEXP (x, 1));
             if (cmp_mode == VOIDmode)
@@ -5183,15 +5127,11 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
          break;
       case RTX_COMM_ARITH:
       case RTX_BIN_ARITH:
-         n_debug("mtcscombine.c combine_simplify_rtx 33 op0_mode:%d  code:%d %s\n",op0_mode,code,GET_RTX_NAME(code));
-
          temp = mtcs_simplify_rtx_binary_operation/*!simplify_binary_operation*/(mtcsSimplifyRtx,
                code, mode, XEXP (x, 0), XEXP (x, 1));
          break;
       case RTX_BITFIELD_OPS:
       case RTX_TERNARY:
-         n_debug("mtcscombine.c combine_simplify_rtx 44 op0_mode:%d  code:%d %s\n",op0_mode,code,GET_RTX_NAME(code));
-
          temp = mtcs_simplify_rtx_ternary_operation/*!simplify_ternary_operation*/(mtcsSimplifyRtx,
                code, mode, op0_mode, XEXP (x, 0),
          XEXP (x, 1), XEXP (x, 2));
@@ -5205,9 +5145,6 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
       code = GET_CODE (temp);
       op0_mode = VOIDmode;
       mode = GET_MODE (temp);
-      n_debug("mtcscombine.c combine_simplify_rtx 55 op0_mode:%d mode:%d code:%d %s\n",op0_mode,mode,code,GET_RTX_NAME(code));
-      mtcs_print_rtl(stderr,x);
-
    }
 
    /* If this is a simple operation applied to an IF_THEN_ELSE, try
@@ -5229,8 +5166,6 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
    && ! (GET_CODE (XEXP (x, 0)) == SUBREG
    && OBJECT_P (SUBREG_REG (XEXP (x, 0))))))){
       rtx cond, true_rtx, false_rtx;
-      n_debug("mtcscombine.c combine_simplify_rtx 66 op0_mode:%d mode:%d code:%d %s\n",op0_mode,mode,code,GET_RTX_NAME(code));
-
       cond = if_then_else_cond(self,x, &true_rtx, &false_rtx);
       if (cond != 0
       /* If everything is a comparison, what we have is highly unlikely
@@ -5243,8 +5178,6 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
       && ! rtx_equal_p (x, false_rtx)){
          rtx cop1 = const0_rtx;
          enum rtx_code cond_code = simplify_comparison(self,NE, &cond, &cop1);
-         n_debug("mtcscombine.c combine_simplify_rtx 77 op0_mode:%d mode:%d code:%d %s\n",op0_mode,mode,code,GET_RTX_NAME(code));
-
          if (cond_code == NE && COMPARISON_P (cond))
             return x;
 
@@ -5297,8 +5230,6 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
 
    /* First see if we can apply the inverse distributive law.  */
    if (code == PLUS || code == MINUS || code == AND || code == IOR || code == XOR){
-      n_debug("mtcscombine.c combine_simplify_rtx 88 op0_mode:%d mode:%d code:%d %s\n",op0_mode,mode,code,GET_RTX_NAME(code));
-
       x = apply_distributive_law(self,x);
       code = GET_CODE (x);
       op0_mode = VOIDmode;
@@ -5317,8 +5248,6 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
          rtx inner_op0 = XEXP (XEXP (x, 0), 1);
          rtx inner_op1 = XEXP (x, 1);
          rtx inner;
-         n_debug("mtcscombine.c combine_simplify_rtx 99 op0_mode:%d mode:%d code:%d %s\n",op0_mode,mode,code,GET_RTX_NAME(code));
-
          /* Make sure we pass the constant operand if any as the second
          one if this is a commutative operation.  */
          if (CONSTANT_P (inner_op0) && COMMUTATIVE_ARITH_P (x))
@@ -5338,8 +5267,6 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
             return mtcs_simplify_rtx_gen_binary/*!simplify_gen_binary*/(mtcsSimplifyRtx,code, mode, other, inner);
       }
    }
-   n_debug("mtcscombine.c combine_simplify_rtx 100 op0_mode:%d mode:%d code:%d %s\n",op0_mode,mode,code,GET_RTX_NAME(code));
-
    /* A little bit of algebraic simplification here.  */
    switch (code){
       case MEM:
@@ -5367,7 +5294,8 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
             break;
          {
             rtx temp;
-            temp = mtcs_simplify_rtx_subreg/*!simplify_subreg*/(mtcsSimplifyRtx,mode, SUBREG_REG (x), op0_mode,SUBREG_BYTE (x));
+            temp = mtcs_simplify_rtx_subreg/*!simplify_subreg*/(mtcsSimplifyRtx,
+                  mode, SUBREG_REG (x), op0_mode,SUBREG_BYTE (x));
             if (temp)
                return temp;
 
@@ -5397,7 +5325,6 @@ static rtx combine_simplify_rtx (MtcsCombine *self,rtx x, machine_mode op0_mode,
          /* Note that we cannot do any narrowing for non-constants since
          we might have been counting on using the fact that some bits were
          zero.  We now do this in the SET.  */
-
          break;
 
       case NEG:
@@ -6518,8 +6445,6 @@ static rtx expand_compound_operation (MtcsCombine *self,rtx x)
    unsigned int modewidth;
    rtx tem;
    scalar_int_mode inner_mode;
-   n_debug("mtcscoombine.c expand_compound_operation 00 x:%s mode:%d\n",GET_RTX_NAME(GET_CODE (x)),GET_MODE(x));
-   mtcs_print_rtl_single(stderr,x);
 
    switch (GET_CODE (x)){
       case ZERO_EXTEND:
@@ -6678,15 +6603,8 @@ static rtx expand_compound_operation (MtcsCombine *self,rtx x)
    combine the shift with the AND to produce a variable-position
    extraction.  Then the constant of 31 would be substituted in
    to produce such a position.  */
-   n_debug("mtcscoombine.c expand_compound_operation 11 x:%s mode:%d m:%d\n",GET_RTX_NAME(GET_CODE (x)),GET_MODE(x),mode);
-   mtcs_print_rtl_single(stderr,x);
-   mtcs_print_rtl_single(stderr,XEXP (x, 0));
    modewidth = mtcs_mode_get_precision/*!GET_MODE_PRECISION*/(mtcsMode,mode);
    if (modewidth >= pos + len){
-      n_debug("mtcscoombine.c expand_compound_operation 22 x:%s mode:%d m:%d\n",GET_RTX_NAME(GET_CODE (x)),GET_MODE(x),mode);
-      mtcs_print_rtl_single(stderr,x);
-      mtcs_print_rtl_single(stderr,XEXP (x, 0));
-
       tem = gen_lowpart (mode, XEXP (x, 0));
       if (!tem || GET_CODE (tem) == CLOBBER)
          return x;
@@ -13524,21 +13442,17 @@ static void rest_of_handle_combine (MtcsCombine *self)
    MtcsReg *mtcsReg=mtcs_target_get_reg(mtcsTarget);
    MtcsCfgCleanup *mtcsCfgCleanup=mtcs_target_get_cfg_cleanup(mtcsTarget);
 
-   n_debug("mtcscombine.c rest_of_handle_combine 00\n");
-
    make_more_copies(self);
 
    mtcs_dfcore_df_set_flags/*!df_set_flags*/(mtcsDfcore,DF_LR_RUN_DCE + DF_DEFER_INSN_RESCAN);
    mtcs_dfproblems_df_note_add_problem/*!df_note_add_problem*/(mtcsDfproblems);
    mtcs_dfcore_df_analyze/*!df_analyze*/(mtcsDfcore);
-   n_debug("mtcscombine.c rest_of_handle_combine 11 合并指令\n");
 
    mtcs_reg_regstat_init_n_sets_and_refs/*!regstat_init_n_sets_and_refs*/(mtcsReg);
    self->reg_n_sets_max = mtcs_func_max_reg_num/*!max_reg_num*/(mtcsFunc);
 
    bool rebuild_jump_labels_after_combine = combine_instructions(self,
          mtcs_rtl_data_get_insns/*!get_insns*/(mtcsRtlData), mtcs_func_max_reg_num/*!max_reg_num*/(mtcsFunc));
-   n_debug("mtcscombine.c rest_of_handle_combine 22\n");
 
    /* Combining insns may have turned an indirect jump into a
    direct jump.  Rebuild the JUMP_LABEL fields of jumping
@@ -13549,8 +13463,6 @@ static void rest_of_handle_combine (MtcsCombine *self)
       rebuild_jump_labels (mtcs_rtl_data_get_insns/*!get_insns*/(mtcsRtlData));
       mtcs_cfg_cleanup_cleanup_cfg/*!cleanup_cfg*/(mtcsCfgCleanup,0);
    }
-   n_debug("mtcscombine.c rest_of_handle_combine 33\n");
-
    regstat_free_n_sets_and_refs ();
 }
 
@@ -13578,8 +13490,6 @@ static rtx gen_lowpart_for_combine (machine_mode omode, rtx x)
 
    machine_mode imode = GET_MODE (x);
    rtx result;
-   ///n_debug("mtcscombine.c gen_lowpart_for_combine 00 omode:%d imode:%d\n",omode,imode);
-  // mtcs_print_rtl_single(stderr,x);
 
    if (omode == imode)
       return x;
@@ -13638,12 +13548,10 @@ static rtx gen_lowpart_for_combine (machine_mode omode, rtx x)
 
       if (imode == VOIDmode){
          imode = mtcs_mode_int_mode_for_mode/*!int_mode_for_mode*/(mtcsMode,omode).require ();
-         //n_debug("mtcscombine.c gen_lowpart_for_combine 11 omode:%d imode:%d\n",omode,imode);
          x = mtcs_rtl_gen_lowpart_common/*!gen_lowpart_common*/(mtcsRTL,imode, x);
          if (x == NULL)
             goto fail;
       }
-      //n_debug("mtcscombine.c gen_lowpart_for_combine 22 omode:%d imode:%d\n",omode,imode);
       res = mtcs_simplify_rtx_lowpart_subreg/*!lowpart_subreg*/(mtcsSimplifyRtx,omode, x, imode);
       if (res)
          return res;

@@ -53,7 +53,12 @@ struct _MtcsOutput
    //原型 user_label_prefix output.h toplev.cc
    char *user_label_prefix;
    void (*output_debug_file)(MtcsOutput *self,int emitted_number,char *fileName);
-
+   /**
+    * 1. 当前模板是 ld 加载模板。
+    * 2. 目的操作数是 SUBREG。
+    * 3. SUBREG_REG(operands[0]) 是 SFmode 寄存器。
+    */
+    nboolean (*needChangeMemSIToSF)(MtcsOutput *self,const char *templ, rtx *operands);
 };
 
 
@@ -120,5 +125,6 @@ void mtcs_output_default_encode_section_info(MtcsOutput *self,tree decl, rtx rtl
 void mtcs_output_encode_section_info (MtcsOutput *self,tree decl, rtx rtl, int first ATTRIBUTE_UNUSED);
 //解决 bug 082
 void mtcs_output_debug_file(MtcsOutput *self,int emitted_number,char *fileName);
+nboolean mtcs_output_need_change_mem_si_to_sf(MtcsOutput *self,const char *templ, rtx *operands);
 
 #endif

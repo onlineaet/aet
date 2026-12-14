@@ -175,7 +175,7 @@ static void checkAndSetGeneric(ClassParser *self,tree decl,GenericModel *gen,Gen
       nboolean isFunc,struct c_declarator *declarator)
 {
    if(gen){
-      n_debug("checkAndSetGeneric 00，field是一个变量声明或函数声明的返回值 %p %p\n",decl,gen);
+      //n_debug("checkAndSetGeneric 00，field是一个变量声明或函数声明的返回值 %p %p\n",decl,gen);
       c_aet_set_generics_model(decl,gen);
    }
    if(isFunc){
@@ -186,14 +186,14 @@ static void checkAndSetGeneric(ClassParser *self,tree decl,GenericModel *gen,Gen
             error_at(DECL_SOURCE_LOCATION(decl),"声明泛型函数的泛型不能有具体的类型。");
             return;
          }
-         n_debug("checkAndSetGeneric 11 field_decl是一个泛型函数 %s:decl:%p funcGeneric:%p gen：%p\n",
-               IDENTIFIER_POINTER(DECL_NAME(decl)),decl,funcGen,gen);
+         //n_debug("checkAndSetGeneric 11 field_decl是一个泛型函数 %s:decl:%p funcGeneric:%p gen：%p\n",
+               //IDENTIFIER_POINTER(DECL_NAME(decl)),decl,funcGen,gen);
          c_aet_set_func_generics_model(decl,funcGen);
       }
       generic_impl_check_func_at_field(generic_impl_get(),decl,declarator);
    }else{
       nboolean  ok= generic_impl_check_var(generic_impl_get(),decl,gen);
-      n_debug("checkAndSetGeneric 22 检查带泛型的类变量 ok:%d\n",ok);
+      //n_debug("checkAndSetGeneric 22 检查带泛型的类变量 ok:%d\n",ok);
    }
 }
 
@@ -227,30 +227,30 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
       c_parser_consume_token (parser);
       decl = c_parser_class_declaration (self,classInfo,structTree,classType,isStatic);
       aet_parser_restore_extension_diagnostics/*!restore_extension_diagnostics*/(self->parser,ext);
-      n_debug("class内的声明 00 RID_EXTENSION 返回 ");
+      //n_debug("class内的声明 00 RID_EXTENSION 返回 ");
       return decl;
    }
    if (c_parser_next_token_is_keyword (parser, RID_STATIC_ASSERT)){
       aet_parser_c_parser_static_assert_declaration_no_semi
          /*!c_parser_static_assert_declaration_no_semi*/(self->parser);
-      n_debug("class内的声明 11 RID_STATIC_ASSERT 返回 ");
+     // n_debug("class内的声明 11 RID_STATIC_ASSERT 返回 ");
       return NULL_TREE;
    }
    FieldDecorate dr=class_permission_try_parser(self->classPermission,classType);
    if(dr.isStatic){
       if(c_parser_next_token_is_keyword (parser, RID_AET_ENUM)){
-         n_debug("class内的声明 22 static enum$ sysClassName:%s", className->sysName);
+         //n_debug("class内的声明 22 static enum$ sysClassName:%s", className->sysName);
          //在class xx{
          //   static enum$ YYY
          //}
          //当作是 enum$ YYY 处理，相当于static修饰无用 由 c_parser_declspecs解析关键字 enum$
          dr.isStatic=FALSE;
       }else{
-         n_debug("class内的声明 33 是一个静态声明明符 11 编完class$后再处理 sysClassName:%s permission:%d",
-               className->sysName,dr.permission);
+         //n_debug("class内的声明 33 是一个静态声明明符 11 编完class$后再处理 sysClassName:%s permission:%d",
+               //className->sysName,dr.permission);
          if(isStatic)
             *isStatic=1;
-         parser_static_compile(parser_static_get(),classInfo->className.sysName,dr.permission,dr.isFinal);
+         parser_static_declaration(parser_static_get(),classInfo->className.sysName,dr.permission,dr.isFinal);
          return NULL_TREE;
       }
    }
@@ -262,12 +262,12 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
    if(c_parser_next_token_is (parser, CPP_LESS)){
       funcGenericModel=generic_model_new(TRUE,GEN_FROM_CLASS_DECL);
       self->currentFuncModel=funcGenericModel;
-      n_debug("class内的声明 55 可能是一个泛型函数。");
+     // n_debug("class内的声明 55 可能是一个泛型函数。");
    }
 
    specs = build_null_declspecs ();
    decl_loc = c_parser_peek_token (parser)->location;
-   n_debug("class内的声明 77 建立空的声明说明符 sysClassName:%s", className->sysName);
+   //n_debug("class内的声明 77 建立空的声明说明符 sysClassName:%s", className->sysName);
 
    if(c_parser_peek_token (parser)->type == CPP_PRAGMA){
       mark_valid_location_for_stdc_pragma (true);
@@ -295,14 +295,12 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
    }
 
    finish_declspecs (specs);
-
    class_parser_complete_enum(self,specs,TRUE,dr.permission,className);
    if(c_parser_next_token_is (parser, CPP_COMPL)){
       if(!class_finalize_parser_by_specs(self->classFinalize,className,specs)){
-         printf("c_parser_class_declaration 析构函数xxx----error \n");
+         error_at(decl_loc,"c_parser_class_declaration 析构函数出错");
       }
    }
-
    /**
    * 检查函数返回类型的泛型
    * 如 Abc<E> *getAbc();
@@ -314,7 +312,7 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
    isConstructor = class_ctor_parser_from_specs(self->classCtor,className,specs);
 
    if (c_parser_next_token_is (parser, CPP_SEMICOLON) || c_parser_next_token_is (parser, CPP_CLOSE_BRACE)){
-      n_debug("class内的声明 99 如果是CPP_SEMICOLON或CPP_CLOSE_BRACE 返回 ");
+      //n_debug("class内的声明 99 如果是CPP_SEMICOLON或CPP_CLOSE_BRACE 返回 ");
       tree ret;
       if (specs->typespec_kind == ctsk_none){
          pedwarn (decl_loc, OPT_Wpedantic,"ISO C forbids member declarations with no members");
@@ -325,7 +323,7 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
          structs or unions (which is [a] useful and [b] supports
          MS P-SDK).  */
          tree attrs = NULL;
-         n_debug("class内的声明 100 Support for unnamed structs ");
+         //n_debug("class内的声明 100 Support for unnamed structs ");
          if(!RECORD_OR_UNION_TYPE_P (specs->type) && TREE_CODE(specs->type)==ENUMERAL_TYPE){
             // printf("在类%s中定义了枚举%s，但没有声明变量。\n",className->sysName,IDENTIFIER_POINTER(DECL_NAME(TYPE_NAME(specs->type))));
             // printf("在类%s中定义了枚举%s，但没有声明变量。\n",className->sysName,IDENTIFIER_POINTER(TYPE_NAME(specs->type)));
@@ -339,9 +337,7 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
       self->currentFuncModel =NULL;
       return ret;
    }
-   n_debug("class内的声明 101 不是CPP_SEMICOLON或CPP_CLOSE_BRACE 继续");
-   aet_print_token(c_parser_peek_token (parser));
-
+   //n_debug("class内的声明 101 不是CPP_SEMICOLON或CPP_CLOSE_BRACE 继续");
    /* Provide better error recovery.  Note that a type name here is valid,
    and will be treated as a field name.  */
    if (specs->typespec_kind == ctsk_tagdef
@@ -364,13 +360,13 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
       if (c_parser_next_token_is (parser, CPP_COLON)){
          declarator = build_id_declarator (NULL_TREE);
       }else{
-         n_debug("class内的声明 102 一定进这里 这时peek token 声明符getName declarator 的id_loc可能会变很大。不正常！\n");
+         //n_debug("class内的声明 102 一定进这里 这时peek token 声明符getName declarator 的id_loc可能会变很大。不正常！\n");
          //在这里token 是getName了
          declarator = aet_parser_c_parser_declarator/*!c_parser_declarator*/(self->parser,
                specs->typespec_kind != ctsk_none,C_DTR_NORMAL, &dummy);
       }
       if (declarator == NULL){
-         n_debug("class内的声明 103 出错了 break");
+         //n_debug("class内的声明 103 出错了 break");
          aet_parser_c_parser_skip_to_end_of_block_or_statement
             /*!c_parser_skip_to_end_of_block_or_statement*/(self->parser);
          break;
@@ -395,15 +391,15 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
             generic_query_add_parm_to_declarator(generic_query_get(),declarator);
          }
 
-         n_debug("class内的声明 104 重构declarator className:%s isQueryFunction:%d structTree:%p\n",
-               className->sysName,isQueryGenFunc,structTree);
+         //n_debug("class内的声明 104 重构declarator className:%s isQueryFunction:%d structTree:%p\n",
+               //className->sysName,isQueryGenFunc,structTree);
          //满足域声明的条件，特别是函数名 declarator 之前要加入指针类型的  declarator,并加入self
          func_mgr_add_self_to_declarator(func_mgr_get(),className,declarator,isConstructor,TRUE);
          int errInfo=0;
          ClassFunc *newFunc=func_mgr_change_class_func_decl(func_mgr_get(),
                declarator,className,structTree,&errInfo);
          if(newFunc && errInfo==-2){
-            n_debug("class内的声明 105 在类中声明与接口重复的函数了----%s\n",className->sysName);
+            //n_debug("class内的声明 105 在类中声明与接口重复的函数了----%s\n",className->sysName);
             if(self->state==CLASS_STATE_ABSTRACT){
                newFunc->isAbstract=TRUE;
             }else{
@@ -413,7 +409,7 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
             return NULL_TREE;
          }
          if(!newFunc){
-            n_debug("class内的声明 106 不是函数是变量 说明符中有静态变量替换常量 %s\n",className->sysName);
+            //n_debug("class内的声明 106 不是函数是变量 说明符中有静态变量替换常量 %s\n",className->sysName);
             parser_static_replace_dimension(parser_static_get(),declarator);
          }
 
@@ -422,7 +418,7 @@ static tree  c_parser_class_declaration (ClassParser *self,ClassInfo *classInfo,
          checkAndSetGeneric(self,d, fieldGenericModel,funcGenericModel,(newFunc && errInfo==0),declarator);
          DECL_CHAIN (d) = decls;
          decls = d;
-         n_debug("class内的声明 107 并在这里改名 newFunc:%p",newFunc);
+         //n_debug("class内的声明 107 并在这里改名 newFunc:%p",newFunc);
          if(newFunc && errInfo==0)
             class_func_set_decl(newFunc,decls,STRUCT_DECL);
          else{//说明是变量
@@ -511,7 +507,7 @@ static void parserExentdsAndImplements(ClassParser *self,ClassInfo *classInfo,
          }
             return;
          default:
-            error_at(start_loc,"class$ Xxx extends$ Yyy格式");
+            error_at(start_loc,"class$ A extends$ B 格式");
             return;
       }
    }
@@ -591,7 +587,7 @@ static void addExentdsAndImplements(ClassParser *self,ClassInfo *classInfo,NStri
          error_at(start_loc,"类名与父类重名%qs",parent);
          return;
       }
-      n_debug("父类检查---%s\n",parent);
+     // n_debug("父类检查---%s\n",parent);
       ClassName *parentClass=class_mgr_get_class_name_by_user(class_mgr_get(),parent);
       if(parentClass==NULL)
          parentClass=class_mgr_get_class_name_by_sys(class_mgr_get(),parent);
@@ -601,7 +597,7 @@ static void addExentdsAndImplements(ClassParser *self,ClassInfo *classInfo,NStri
       }
       //检查是不是final$
       ClassInfo *parentInfo=class_mgr_get_class_info_by_class_name(class_mgr_get(),parentClass);
-      n_debug("父类是不是final ---%s\n",parentInfo->className.sysName);
+     // n_debug("父类是不是final ---%s\n",parentInfo->className.sysName);
       if(class_info_is_final(parentInfo)){
          error_at(start_loc,"类%qs不能是final父类%qs的子类。",userClassName,parentClass->userName);
          return;
@@ -673,17 +669,16 @@ static nboolean setFuncAbstractQual(ClassParser *self,tree decls,ClassName *clas
    return TRUE;
 }
 
-#define CREATE_CLASS_INIT_FUNC_TOKEN 1
-
 /**
- * 当类声明结束，跳转到静态变量或函数以及类初始化函数声明;
- * ClassInit.c中的方法class_init_create_init_decl,在该方法内还要触发创建super初始化的函数声明。
+ * 创建类函数表声明
+ * unsigned long _TFirst_func_table_123[]
+ * char  _TFirst_func_table_string[]
  */
-static void gotoStaticAndInit(ClassParser *self,location_t loc,char *sysName)
+static void gotoCreateFuncTableDecl(ClassParser *self,location_t loc,char *sysName)
 {
    c_parser *parser=self->parser->parser;
    c_token *semicolon = c_parser_peek_token (parser);//
-   int addTokenCount=4;
+   int addTokenCount=3;
    int tokenCount=parser->tokens_avail;
    if(tokenCount+addTokenCount>AET_MAX_TOKEN){
       error("token太多了");
@@ -695,12 +690,11 @@ static void gotoStaticAndInit(ClassParser *self,location_t loc,char *sysName)
    }
    aet_utils_create_aet_goto_token(&parser->tokens[1],input_location);
    aet_utils_create_number_token(&parser->tokens[2],GOTO_STATIC_VAR_FUNC);
-   aet_utils_create_number_token(&parser->tokens[3],CREATE_CLASS_INIT_FUNC_TOKEN);
-   aet_utils_create_string_token(&parser->tokens[4],sysName,strlen(sysName));
+   aet_utils_create_string_token(&parser->tokens[3],sysName,strlen(sysName));
    for(i=1;i<=addTokenCount;i++)
       parser->tokens[i].location=loc;
    parser->tokens_avail=tokenCount+addTokenCount;
-   //aet_print_token_in_parser("gotoStaticAndInit ---- %s",sysName);
+   //aet_print_token_in_parser("gotoCreateFuncTableDecl ---- %s",sysName);
 }
 
 /**
@@ -801,7 +795,8 @@ static void restoreToken(ClassParser *self,c_token *backTokens,int count)
 /**
  *解析类或接口声明，即 class$ Abc{ 或 interface$ Abc{
  */
-static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,char *sysClassName)
+static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
+      char *sysClassName,tree attributes)
 {
    c_parser *parser=self->parser->parser;
    enter_aet=1;//进入了aet
@@ -841,48 +836,47 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
    struct_loc = c_parser_peek_token (parser)->location;
    c_parser_consume_token (parser);//消耗class 或Interface
    ident_loc = c_parser_peek_token (parser)->location; //class$ Abc 是 Abc的位置
-   //原设计 返回是0
    have_std_attrs = aet_parser_c_parser_nth_token_starts_std_attributes
          /*!c_c_parser_nth_token_starts_std_attributes*/(self->parser, 1);
    if (have_std_attrs)
       std_attrs =aet_parser_c_parser_std_attribute_specifier_sequence
       /*!c_c_parser_std_attribute_specifier_sequence*/(self->parser);
    attrs =aet_parser_c_parser_gnu_attributes/*!c_c_parser_gnu_attributes*/(self->parser);//设计 返回是NULL_TREE
-   n_debug("分析class 00  have_std_attrs:%d---attrs==NULL_TREE:%d ",have_std_attrs,attrs==NULL_TREE);
+   //n_debug("分析class 00  have_std_attrs:%d---attrs==NULL_TREE:%d ",have_std_attrs,attrs==NULL_TREE);
    /* Set the location in case we create a decl now.  */
    aet_parser_c_parser_set_source_position_from_token
       /*!c_parser_set_source_position_from_token*/(c_parser_peek_token (parser));
    NString *codes=n_string_sized_new(512);
-      c_parser_consume_token (parser);//consume Abc
-      ident = get_identifier(structTagName);
-      FieldDecorate dr= class_permission_get_decorate_by_class(self->classPermission,sysClassName,classType);
-      n_debug("分析class 11aa sysClassName:%s classType:%d isFinal:%d %d\n",
-            sysClassName,classType,dr.isFinal,dr.permission);
-      class_mgr_set_type(class_mgr_get(),ident_loc,sysClassName,classType,dr.permission,dr.isFinal);
-      class_permission_stop(self->classPermission);
-      n_debug("分析class 11 设类的类型和访问权限 sysClassName:%s classType:%d permission:%d",
-            sysClassName,classType,dr.permission);
-      //分析Extends Implements
-      classInfo=class_mgr_get_class_info(class_mgr_get(),sysClassName);
-      if(classInfo==NULL){
-         c_parser_error (parser, "类型不正确。classInfo是空的");
-         return ret;
-      }
-      self->currentClassName=&classInfo->className;
-      if(c_parser_next_token_is (parser, CPP_LESS)){
-         n_info("这是一个带泛型的 class %s classType:%d",classInfo->className.sysName,classInfo->type);
-         GenericModel *model=generic_model_new(TRUE,GEN_FROM_CLASS_DECL);
-         //检查类声明中是否有具体的泛型实现。
-         generic_model_class_or_func_decl_check(model);
-         class_info_set_generic_model(classInfo,model);
-      }
-      addExentdsAndImplements(self,classInfo,codes);
-
+   c_parser_consume_token (parser);//consume 类名 Abc
+   ident = get_identifier(structTagName);
+   FieldDecorate dr= class_permission_get_decorate_by_class(self->classPermission,sysClassName,classType);
+  // n_debug("分析class 11aa sysClassName:%s classType:%d isFinal:%d %d\n",
+        // sysClassName,classType,dr.isFinal,dr.permission);
+   class_mgr_set_type(class_mgr_get(),ident_loc,sysClassName,classType,dr.permission,dr.isFinal);
+   class_permission_stop(self->classPermission);
+   n_debug("分析class 11 设类的类型和访问权限 sysClassName:%s classType:%d permission:%d",
+         sysClassName,classType,dr.permission);
+   //分析Extends Implements
+   classInfo=class_mgr_get_class_info(class_mgr_get(),sysClassName);
+   if(classInfo==NULL){
+      c_parser_error (parser, "类型不正确。classInfo是空的");
+      return ret;
+   }
+   //attributes中可能带有属性mic mii
+   class_info_set_intrinsic_class(classInfo,attributes);
+   self->currentClassName=&classInfo->className;
+   if(c_parser_next_token_is (parser, CPP_LESS)){
+      n_info("这是一个带泛型的 class %s classType:%d",classInfo->className.sysName,classInfo->type);
+      GenericModel *model=generic_model_new(TRUE,GEN_FROM_CLASS_DECL);
+      //检查类声明中是否有具体的泛型实现。
+      generic_model_class_or_func_decl_check(model);
+      class_info_set_generic_model(classInfo,model);
+   }
+   addExentdsAndImplements(self,classInfo,codes);
    //检查泛型声明是否正确。
    class_info_check_generic_decl(classInfo);
-
    if (c_parser_next_token_is (parser, CPP_OPEN_BRACE)){
-      n_debug("分析class 22 下一个token是CPP_OPEN_BRACE have_std_attrs:%d--- ", have_std_attrs);
+     // n_debug("分析class 22 下一个token是CPP_OPEN_BRACE have_std_attrs:%d--- ", have_std_attrs);
       /* Parse a struct or union definition.  Start the scope of the
       tag before parsing components.  */
       class c_struct_parse_info *struct_info;
@@ -907,12 +901,12 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
          createAClass(self,classInfo,loc);
          parser_help_add_magic(codes);
       }
-      //如果是接口加入一个变量和两个方法  _iface_common_var、ref、unref 14个token
+      //如果是接口加入一个变量和两个方法  int _aet_magic$_123; AObject *_atClass123;
       if(classType==CLASS_TYPE_INTERFACE){
-         n_debug("分析class  是接口声明:%s\n",classInfo->className.sysName);
+        // n_debug("分析class  是接口声明:%s\n",classInfo->className.sysName);
          class_interface_add_sys_field(self->classInterface,&classInfo->className,codes);
       }
-      //加一个static AClass *get_class(AObject *obj); static AClass *aclassInstance;
+      //加一个static AClass *get_class(AObject *obj);
       parser_static_add_aclass(parser_static_get(),codes,&classInfo->className);
       n_string_append_printf(codes,"%s\n",RID_AET_GOTO_STR);
       c_token btokens[30];
@@ -920,6 +914,7 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
       backToken(self,btokens,&backTokenCount);
       aet_utils_add_token_with_location(parse_in,codes->str,codes->len,loc);
       n_string_free(codes,FALSE);
+      nboolean addInitMethod = FALSE;
       /* Parse the struct-declarations and semicolons.  Problems with
       semicolons are diagnosed here; empty structures are diagnosed
       elsewhere.  */
@@ -928,8 +923,8 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
          tree decls;
          /* Parse any stray semicolon.  */
          if (c_parser_next_token_is (parser, CPP_SEMICOLON)){
-            n_debug("分析class 33 下一个token是CPP_SEMICOLON  have_std_attrs:%d--- tokensavail:%d ",
-                  have_std_attrs,parser->tokens_avail);
+           // n_debug("分析class 33 下一个token是CPP_SEMICOLON  have_std_attrs:%d--- tokensavail:%d\n",
+                  //have_std_attrs,parser->tokens_avail);
             location_t semicolon_loc= c_parser_peek_token (parser)->location;
             gcc_rich_location richloc (semicolon_loc);
             richloc.add_fixit_remove ();
@@ -939,15 +934,17 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
          }
          /* Stop if at the end of the struct or union contents.  */
          if (c_parser_next_token_is (parser, CPP_CLOSE_BRACE)){
-            n_debug("分析class 44 下一个token是CPP_CLOSE_BRACE break ");
-            //在这里加入保存field函数实现的地址
-            if(classType!=CLASS_TYPE_INTERFACE){
+            //n_debug("分析class 44 下一个token是CPP_CLOSE_BRACE break\n");
+            if(classType!=CLASS_TYPE_INTERFACE && !addInitMethod){
                location_t loc = c_parser_peek_token (parser)->location;
-               if(class_info_is_root(classInfo)){
-                  //加入变量 创建对象是源代码像这样 new$ Abc<<<gcn>>>() mtcs平台类型gcn的值就保存在变量mtcsPlatformType中
-                  tree mtcsPlatformType=mtcs_parser_create_platform_type_var(mtcs_parser_get(),loc);
-                  contents = chainon (mtcsPlatformType, contents);
-               }
+               backToken(self,btokens,&backTokenCount);
+               NString *codes=n_string_new("");
+               class_init_create_static_init_func_decl(self->classInit,self->currentClassName,codes);
+               n_string_append(codes,RID_AET_GOTO_STR"\n");
+               aet_utils_add_token_with_location(parse_in,codes->str,codes->len,loc);
+               n_string_free(codes,FALSE);
+               addInitMethod = TRUE;
+               continue;
             }
             c_parser_consume_token (parser);
             break;
@@ -960,8 +957,8 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
          }
          /* Parse some comma-separated declarations, but not the
          trailing semicolon if any.  */
-         n_debug("分析class 55 应该在这里mangle 如果结构体内没内容不会进这里，下一个token是什么? --- global_bindings_p() %d ",
-               global_bindings_p());
+         //n_debug("分析class 55 应该在这里mangle 如果结构体内没内容不会进这里，下一个token是什么? --- global_bindings_p() %d ",
+              // global_bindings_p());
          location_t loc=c_parser_peek_token (parser)->location;
          int isStatic=0;
          decls = c_parser_class_declaration(self,classInfo,type,classType,&isStatic);
@@ -993,7 +990,9 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
             }else{
                //在类中声明的方法 decls 是 host device 方法,分裂该decls，并加入新的分裂方法到接口中。
                ClassFunc *func= func_mgr_get_func(func_mgr_get(),decls);
-               if(func!=NULL && class_func_is_device(func) && class_func_is_host(func) && classType!=CLASS_TYPE_INTERFACE){
+               if(func!=NULL && class_func_is_device(func)
+                     && class_func_is_host(func)
+                     && classType!=CLASS_TYPE_INTERFACE){
                   if(class_func_is_device(func) && class_func_is_host(func)){
                      tree divide= func_mgr_divide_host_device_func(func_mgr_get(),loc,classInfo,decls);
                      if(divide)
@@ -1005,7 +1004,7 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
             if(!result)
                break;
          }else{
-            n_info("分析class 55aa 在类:的静态成员 永远不会进这里 isStatic==1 时 decls==NULL_TREE \n");
+            //n_info("分析class 55aa 在类:的静态成员 永远不会进这里 isStatic==1 时 decls==NULL_TREE \n");
             continue;
          }
 
@@ -1013,11 +1012,9 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
          are at the end of the struct or union and should
          pedwarn.  */
          if (c_parser_next_token_is (parser, CPP_SEMICOLON)){
-            n_debug("分析class 66 下一个token是CPP_SEMICOLON code:%d RECORD_TYPE:%d have_std_attrs:%d--- ",
-              code,RECORD_TYPE,have_std_attrs);
+            //n_debug("分析class 66 下一个token是CPP_SEMICOLON code:%d RECORD_TYPE:%d have_std_attrs:%d--- ",
+              //code,RECORD_TYPE,have_std_attrs);
             c_parser_consume_token (parser);
-            aet_print_token(c_parser_peek_token (parser));
-
          }else{
             if (c_parser_next_token_is (parser, CPP_CLOSE_BRACE))
                pedwarn (c_parser_peek_token (parser)->location, 0, "no semicolon at end of struct or union");
@@ -1032,6 +1029,13 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
          }
       }//end while
 
+      //加入变量 mtcsPlatformType
+      if(class_info_is_root(classInfo)){
+         //加入变量 创建对象是源代码像这样 new$ Abc<<<gcn>>>() mtcs平台类型gcn的值就保存在变量mtcsPlatformType中
+         tree mtcsPlatformType=mtcs_parser_create_platform_type_var(mtcs_parser_get(),loc);
+         contents = chainon (mtcsPlatformType, contents);
+      }
+
       //加入接口方法到类中,原本放在while前，引发BUG
       if(classType!=CLASS_TYPE_INTERFACE && classInfo->ifaceCount>0){
          tree classMethods[100];
@@ -1043,25 +1047,68 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
 
       if(!class_info_is_interface(classInfo)){
          if(!class_ctor_have_default_field(self->classCtor,&classInfo->className)){
-            n_info("分析class 77 在class中加field函数 不是接口，没有构造函数 加constructor className:%s",classInfo->className.sysName);
+           // n_info("分析class 77 在class中加field函数 不是接口，没有构造函数 加constructor className:%s",classInfo->className.sysName);
             tree decls= class_ctor_create_default_decl(self->classCtor,&classInfo->className,type);
             contents = chainon (decls, contents);
          }
          if(!class_finalize_have_field(self->classFinalize,&classInfo->className)){
-            n_info("分析class 88 在class中加field函数 不是接口，没有释放函数 加finalize className:%s",classInfo->className.sysName);
+            //n_info("分析class 88 在class中加field函数 不是接口，没有释放函数 加finalize className:%s",classInfo->className.sysName);
             tree decls= class_finalize_create_finalize_decl(self->classFinalize,&classInfo->className,type);
             contents = chainon (decls, contents);
+            //如果有设备构造函数和主机构造函数把finalize变成 __device__ __host__
+            if(func_mgr_have_device_constructor(func_mgr_get(),&classInfo->className)
+                  && func_mgr_have_host_constructor(func_mgr_get(),&classInfo->className)){
+               tree divide= func_mgr_divide_host_device_func(func_mgr_get(),loc,classInfo,decls);
+               if(divide)
+                  contents = chainon (divide, contents);
+            }
+         }else{
+            //检查，如果构造函数是设备但没有设备构造函数报错
+            ClassFunc *finalizeFunc = func_mgr_get_finalize(func_mgr_get(),&classInfo->className);
+            //析构函数是用户加的，并且是__device__类型，如果有主机的构造函数，并且只有一个缺省的
+            if(class_func_is_device(finalizeFunc) && !class_func_is_host(finalizeFunc)){
+               NPtrArray    *arrays = func_mgr_get_constructors(func_mgr_get(),&classInfo->className);
+               int i;
+               int count =0 ;
+               ClassFunc *defaultCtor=NULL;
+               for(i=0;i<arrays->len;i++){
+                  ClassFunc *func=n_ptr_array_index(arrays,i);
+                  if(!class_func_is_device(func) ){
+                     count++;
+                     if(class_func_is_default_ctor(func)){
+                        defaultCtor = func;
+                      }
+                  }
+               }
+               n_ptr_array_unref(arrays);
+               if(count>1){
+                  error_at(DECL_SOURCE_LOCATION(finalizeFunc->fieldDecl),"析构函数需要加__host__类型。");
+               }else if(count==1){
+                  if(defaultCtor && class_func_is_artificial(defaultCtor)){
+                     error_at(DECL_SOURCE_LOCATION(finalizeFunc->fieldDecl),
+                           "析构函数需要加__host__类型。系统加入的缺省构造函数是主机类型的。");
+                  }else{
+                     error_at(DECL_SOURCE_LOCATION(finalizeFunc->fieldDecl),"析构函数需要加__host__类型。");
+                  }
+               }
+            }
          }
-         n_info("分析class 99 在class中加field函数 加unref className:%s",classInfo->className.sysName);
+         //n_info("分析class 99 在class中加field函数 加unref className:%s",classInfo->className.sysName);
          tree decls= class_finalize_create_unref_decl(self->classFinalize,&classInfo->className,type);
          contents = chainon (decls, contents);
+         nboolean haveCtor= func_mgr_have_device_constructor(func_mgr_get(),&classInfo->className);
+         ClassFunc *finalizeFunc = func_mgr_get_finalize(func_mgr_get(),&classInfo->className);
+         if(haveCtor || (finalizeFunc && class_func_is_device(finalizeFunc))){
+            tree decls= class_finalize_create_unref_decl_for_device(self->classFinalize,&classInfo->className,type);
+            contents = chainon (decls, contents);
+         }
       }
        //生成两个类变量 _generic_1234_array 保存泛型类的泛型类型 和 _gen_blocks_array_897 非泛型函数的泛型块指针
        //泛型函数中的泛型块用AObject.h中声明的全局变量 __thread generic_func_block_addr;
       int genericCount=class_info_get_generic_count(classInfo);
       if((genericCount>0 || func_mgr_have_generic_func(func_mgr_get(),&classInfo->className))
             && !class_info_is_interface(classInfo)){
-         n_info("分析class 100 加一个aet_generic_info数组到类中，保存声明或定义的泛型模型信息");
+         //n_info("分析class 100 加一个aet_generic_info数组到类中，保存声明或定义的泛型模型信息");
          tree  genericArray=generic_impl_create_generic_info_array_field(generic_impl_get(),&classInfo->className, genericCount);
          contents = chainon (genericArray, contents);
          var_mgr_add(var_mgr_get(),&classInfo->className,genericArray);
@@ -1075,7 +1122,7 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
       postfix_attrs = aet_parser_c_parser_gnu_attributes/*!c_c_parser_gnu_attributes*/(self->parser);
       ret.spec = finish_struct(struct_loc, type, nreverse (contents),
             chainon (std_attrs,chainon (attrs, postfix_attrs)),struct_info);
-      n_debug("分析class 101 完成finish_struct %s %p",IDENTIFIER_POINTER(TYPE_NAME (ret.spec)),ret.spec);
+      //n_debug("分析class 101 完成finish_struct %s %p",IDENTIFIER_POINTER(TYPE_NAME (ret.spec)),ret.spec);
       class_mgr_set_record(class_mgr_get(),&classInfo->className,ret.spec);
       printClass(ret.spec);
       ret.kind = ctsk_tagdef;
@@ -1084,11 +1131,8 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
       if (!c_parser_next_token_is (parser, CPP_SEMICOLON)){
          c_parser_error (parser, "类声明以分号结束");
       }else{
-         /**
-         * 加入初始化函数声明 Abc *Abc_AET_INIT_GLOBAL_METHOD_STRING_Abc(Abc *self);
-         * c_parser_peek_token (parser)必须是;号。否则结构体声明不能结束
-         */
-         gotoStaticAndInit(self,input_location,classInfo->className.sysName);
+         //触发创建函数表声明
+         gotoCreateFuncTableDecl(self,input_location,classInfo->className.sysName);
       }
       //如果是接口，并且声明所在.c文件，加入实现代码。
       classCompleted(self);
@@ -1108,13 +1152,17 @@ static struct c_typespec createClassSpec (ClassParser *self,char *structTagName,
       c_parser_error (parser, "expected %<;%>");
    /* ??? Existing practice is that GNU attributes are ignored after
    the struct or union keyword when not defining the members.  */
-   n_debug("分析class 102 over %s--- ",IDENTIFIER_POINTER (ident));
+   //n_debug("分析class 102 over %s--- ",IDENTIFIER_POINTER (ident));
    ret = parser_xref_tag (ident_loc, code, ident, have_std_attrs, std_attrs,FALSE);
    classCompleted(self);
    return ret;
 }
 
-struct c_typespec class_parser_parser_class(ClassParser *self)
+/**
+ * 生成 c_typespec 之前 struct c_declspecs *specs已经有一些属性了，
+ * 比如用户输入的__attribute__(mic())
+ */
+struct c_typespec class_parser_parser_class(ClassParser *self,tree attributes)
 {
    struct c_typespec spec;
    c_parser *parser=self->parser->parser;
@@ -1122,7 +1170,7 @@ struct c_typespec class_parser_parser_class(ClassParser *self)
    c_token *classNameToken=c_parser_peek_2nd_token(parser); //Abc
    location_t loc=classNameToken->location;
    if(classNameToken->type!=CPP_NAME){
-      error_at(loc,"class$或interface$后应是类名或接口名。");
+      fatal_error(loc,"class$或interface$后应是类名或接口名。");
       return spec;
    }
    char *ident = IDENTIFIER_POINTER(classNameToken->value);
@@ -1134,9 +1182,7 @@ struct c_typespec class_parser_parser_class(ClassParser *self)
    /* 加一个下划线 把className改为“_”+className*/
    if(!endswith(ident,AET_ROOT_CLASS)){
       if(lookup_name(get_identifier(userClassName))){
-         error_at(loc,"重复的类名---:%qs\n",userClassName);
-         printf("class_parser_parser_class %s %s %s %s\n",package,userClassName,sysClassName,structTagName);
-         exit(0);
+         fatal_error(loc,"重复的类名:%qs\n",userClassName);
          return spec;
       }
       if(package!=NULL)
@@ -1153,12 +1199,9 @@ struct c_typespec class_parser_parser_class(ClassParser *self)
       sprintf(sysClassName,"%s",aclass->sysName);
       sprintf(structTagName,"_%s",sysClassName);
    }
-   spec = createClassSpec (self, structTagName,sysClassName);
+   spec = createClassSpec (self, structTagName,sysClassName,attributes);
    return spec;
 }
-
-
-//----------------------------结束新的创建class的方法----------------------
 
 void class_parser_abstract_keyword(ClassParser *self)
 {
@@ -1218,25 +1261,12 @@ nboolean  class_parser_goto(ClassParser *self,nboolean start_attr_ok,int *action
    if(pos==GOTO_STATIC_VAR_FUNC){
       c_parser_consume_token (parser);//consume   RID_AET_GOTO
       c_parser_consume_token (parser);//consume   GOTO_STATIC_VAR_FUNC
-      tok = c_parser_peek_token (parser);
-      wide_int aw=wi::to_wide(tok->value);
-      int action=aw.to_shwi();
-      c_parser_consume_token (parser);//consume   GOTO_STATIC_VAR_FUNC
-      if(action==CREATE_CLASS_INIT_FUNC_TOKEN){
-         c_token *sysNameToken = c_parser_peek_token (parser);
-         const char *sysName  = TREE_STRING_POINTER (sysNameToken->value);
-         c_parser_consume_token (parser);//consume   "test_AObject"
-         ClassInfo *info=class_mgr_get_class_info(class_mgr_get(),sysName);
-         n_debug("class_parser_goto GOTO_STATIC_VAR_FUNC 编译类声明中的初始化部分:%s %p", sysName,info);
-         class_init_create_init_decl(self->classInit,tok->location,&info->className);
-         super_call_create_init_func_decl(self->superCall,tok->location,&info->className);
-         //接口声明在.c文件中，直接实现静态变量和初始化函数
-         if(class_info_is_interface(info) && endswith(class_info_get_file(info),".c")){
-            n_debug("class_parser_goto GOTO_STATIC_VAR_FUNC iface_impl_compile_at_cfile:%s %p", sysName,info);
-            iface_impl_compile_at_cfile(iface_impl_get(),info);
-         }
-      }
-      return FALSE;
+      c_token *sysNameToken = c_parser_peek_token (parser);
+      const char *sysName  = TREE_STRING_POINTER (sysNameToken->value);
+      c_parser_consume_token (parser);//consume   "test_AObject"
+      ClassInfo *info=class_mgr_get_class_info(class_mgr_get(),sysName);
+      n_debug("class_parser_goto GOTO_STATIC_VAR_FUNC 编译类声明中的初始化部分:%s %p\n", sysName,info);
+      class_init_create_func_table_decl(self->classInit,tok->location,&info->className);
    }else if(pos==GOTO_COMPILE_TYPE){
       c_parser_consume_token (parser);//consume   RID_AET_GOTO
       c_parser_consume_token (parser);//consume   GOTO_COMPILE_TYPE
@@ -1244,19 +1274,11 @@ nboolean  class_parser_goto(ClassParser *self,nboolean start_attr_ok,int *action
       wide_int aw=wi::to_wide(tok->value);
       int compileType=aw.to_shwi();
       c_parser_consume_token (parser);//consume   compileType
-      middle_file_collect(middle_file_get());
-      return FALSE;
-   }else if(pos==GOTO_IFACE_COMPILE){
-      c_parser_consume_token (parser);//consume   RID_AET_GOTO
-      c_parser_consume_token (parser);//consume   GOTO_IFACE_COMPILE
-      c_token *sysNameToken = c_parser_peek_token (parser);
-      tree string=sysNameToken->value;
-      const char *tokenString  = TREE_STRING_POINTER (string);
-      char *sysNames=tokenString;
-      c_parser_consume_token (parser);//consume   "test_Iface1,test_Iface2"
-      n_debug("GOTO_IFACE_COMPILE --正在编译接口文件 %s %s\n",sysNames,in_fnames[0]);
-      iface_impl_compile(iface_impl_get(),sysNames);
-      return FALSE;
+      tok = c_parser_peek_token (parser);
+      gcc_assert(tok->type==CPP_STRING);
+      const char *tokenString  = TREE_STRING_POINTER (tok->value);
+      middle_file_collect(middle_file_get(),tokenString);
+      c_parser_consume_token (parser);//consume   artprog+collect+target字符串
    }else if(pos==GOTO_MTCS_CREATE_OBJ){
       c_parser_consume_token (parser);//consume   RID_AET_GOTO
       c_parser_consume_token (parser);//consume   GOTO_MTCS_CREATE_OBJ
@@ -1274,7 +1296,23 @@ nboolean  class_parser_goto(ClassParser *self,nboolean start_attr_ok,int *action
    }else if(pos==GOTO_ADD_CLEANUP){
       c_parser_consume_token (parser);//consume   RID_AET_GOTO
       c_parser_consume_token (parser);//consume   GOTO_ADD_CLEANUP
-      new_statck_add_cleanup(new_object_get()->newStack);
+      c_token *tok = c_parser_peek_token (parser);
+      const char *tokenString  = IDENTIFIER_POINTER(tok->value);
+      c_parser_consume_token (parser);//consume   VARNAME
+      new_statck_add_cleanup(new_object_get()->newStack,tokenString);
+   }else if(pos == GOTO_IFACE_IMPL){ //加入接口的get_class实现代码
+      c_parser_consume_token (parser);//consume   RID_AET_GOTO
+      c_parser_consume_token (parser);//consume   GOTO_IFACE_IMPL
+      iface_imple_compile_aclass(iface_impl_get());
+   }else if(pos == GOTO_RESTORE_TOKEN){
+      c_parser_consume_token (parser);//consume   RID_AET_GOTO
+      c_parser_consume_token (parser);//consume   GOTO_RESTORE_TOKEN
+      class_impl_restore_token(class_impl_get());
+   }else if(pos == GOTO_COMPLETE_CLASS_IMPL){
+      c_parser_consume_token (parser);//consume   RID_AET_GOTO
+      c_parser_consume_token (parser);//consume   GOTO_RESTORE_TOKEN
+      class_impl_restore_token(class_impl_get());
+      class_impl_complete_class_impl(class_impl_get());
    }else{
       return block_mgr_parser_goto(block_mgr_get(),start_attr_ok,pos);
    }
@@ -1416,7 +1454,7 @@ static char *getCompileFile(ClassParser *self)
    struct _cpp_file *file=buffer->file;
    cpp_dir *dir=cpp_get_dir (file);
    const char *fileName=_cpp_get_file_name (file);
-   n_debug("getCompileFile 00 fileName:%s dir->name:%s filePath:%s",fileName,dir->name,cpp_get_path (file));
+   //n_debug("getCompileFile 00 fileName:%s dir->name:%s filePath:%s",fileName,dir->name,cpp_get_path (file));
    NFile *nfile=n_file_new(cpp_get_path (file));
    NFile *canonicalFile=n_file_get_canonical_file(nfile);
    const char *canonicalPath=n_file_get_absolute_path(canonicalFile);

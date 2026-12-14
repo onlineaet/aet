@@ -21,6 +21,7 @@ AET_TREE=aet/c-aet.o aet/classinfo.o aet/classmgr.o aet/aetutils.o aet/aetprintt
     aet/mtcsparser.o aet/aetmediator.o aet/aetparser.o aet/mtcsbuiltintree.o  aet/mtcstypes.o\
     aet/aetcollect.o aet/mtcsinfo.o aet/mtcslanuch.o  aet/genericgraph.o aet/aetlib.o\
     aet/ifaceimpl.o aet/genericcode.o aet/mtcslink.o aet/intrinsicparser.o\
+    aet/mtcsclass.o\
 
 AET_MTCS=aet/mtcs/mtcsalign.o aet/mtcs/mtcsargs.o aet/mtcs/mtcsasm.o aet/mtcs/mtcscalls.o\
     aet/mtcs/mtcsccmp.o aet/mtcs/mtcscfgloopanal.o aet/mtcs/mtcscodes.o aet/mtcs/mtcscompile.o\
@@ -49,7 +50,8 @@ AET_MTCS=aet/mtcs/mtcsalign.o aet/mtcs/mtcsargs.o aet/mtcs/mtcsasm.o aet/mtcs/mt
     aet/mtcs/mtcsloopiv.o aet/mtcs/mtcscfgloopmanip.o aet/mtcs/mtcspredict.o aet/mtcs/mtcsinternalfn.o\
     aet/mtcs/mtcsport.o aet/mtcs/mtcsgimpleexpr.o aet/mtcs/mtcsssacoalesce.o  aet/mtcs/mtcsreplace.o\
     aet/mtcs/mtcsdwarf2codeview.o aet/mtcs/mtcsdebug.o aet/mtcs/mtcsdwarf2lineno.o aet/mtcs/mtcsdonothingdebug.o\
-    aet/mtcs/mtcsgimple.o aet/mtcs/mtcsadjustpass.o aet/mtcs/mtcsssaaddress.o \
+    aet/mtcs/mtcsgimple.o aet/mtcs/mtcsadjustpass.o aet/mtcs/mtcsssaaddress.o aet/mtcs/mtcscfganal.o\
+    aet/mtcs/mtcsssater.o\
     \
     aet/mtcs/rtl/mtcsrtlpassmgr.o \
     aet/mtcs/rtl/mtcsfwprop.o \

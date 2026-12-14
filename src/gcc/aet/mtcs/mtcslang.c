@@ -86,7 +86,7 @@
 
    int i;
       /* Initialize LTO-specific data structures.  */
-   mtcsOptionsItem->x_in_lto_p = true;
+   mtcsOptionsItem->x_in_lto_p = false;//true;
       /* We need to generate LTO if running in WPA mode.  */
    mtcsOptionsItem->x_flag_generate_lto = (mtcsOptionsItem->x_flag_incremental_link == INCREMENTAL_LINK_LTO
       || mtcsOptionsItem->x_flag_wpa != NULL);

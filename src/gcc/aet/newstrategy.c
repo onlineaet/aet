@@ -246,15 +246,15 @@ static GenericData *findGenericData(char *genStr,NPtrArray *genericArray,int *in
 
 static void fillGenericArray(NString *codes,char *destVar,int destIndex,char *srcVar,int srcIndex,nboolean deref)
 {
-     char *genericArrayName=AET_GENERIC_ARRAY;
-     n_string_append_printf(codes,"strcpy(%s->%s[%d].typeName,%s%s%s[%d].typeName);\n",
-             destVar,genericArrayName,destIndex,srcVar,deref?"->":".",genericArrayName,srcIndex);
-     n_string_append_printf(codes,"%s->%s[%d].type=%s%s%s[%d].type;\n",
-             destVar,genericArrayName,destIndex,srcVar,deref?"->":".",genericArrayName,srcIndex);
-     n_string_append_printf(codes,"%s->%s[%d].pointerCount=%s%s%s[%d].pointerCount;\n",
-             destVar,genericArrayName,destIndex,srcVar,deref?"->":".",genericArrayName,srcIndex);
-     n_string_append_printf(codes,"%s->%s[%d].size=%s%s%s[%d].size;\n",
-             destVar,genericArrayName,destIndex,srcVar,deref?"->":".",genericArrayName,srcIndex);
+   char *genericArrayName=AET_GENERIC_ARRAY;
+   n_string_append_printf(codes,"strcpy(%s->%s[%d].typeName,%s%s%s[%d].typeName);\n",
+       destVar,genericArrayName,destIndex,srcVar,deref?"->":".",genericArrayName,srcIndex);
+   n_string_append_printf(codes,"%s->%s[%d].type=%s%s%s[%d].type;\n",
+       destVar,genericArrayName,destIndex,srcVar,deref?"->":".",genericArrayName,srcIndex);
+   n_string_append_printf(codes,"%s->%s[%d].pointerCount=%s%s%s[%d].pointerCount;\n",
+       destVar,genericArrayName,destIndex,srcVar,deref?"->":".",genericArrayName,srcIndex);
+   n_string_append_printf(codes,"%s->%s[%d].size=%s%s%s[%d].size;\n",
+       destVar,genericArrayName,destIndex,srcVar,deref?"->":".",genericArrayName,srcIndex);
 }
 
 /**
@@ -263,145 +263,146 @@ static void fillGenericArray(NString *codes,char *destVar,int destIndex,char *sr
 static void recursionInitParentInfo(NewStrategy *self,char *refVarName,ClassName *refClassName,
         NString *codes,NPtrArray *genericArray,nboolean deref,int *tick,int *genericCodesCount)
 {
-     ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),refClassName);
-     if(info==NULL)
-         return;
-     ClassName *parentName=&info->parentName;
-     if(!parentName || !parentName->sysName)
-         return;
-     GenericData *data=(GenericData *)n_slice_new0(GenericData);
-     data->varName=n_strdup(refVarName);
-     data->info=info;
-     n_ptr_array_add(genericArray,data);
-     ClassInfo *parentInfo=class_mgr_get_class_info_by_class_name(class_mgr_get(),parentName);
-     char *genericArrayName=AET_GENERIC_ARRAY;
-     char parentVar[128];
-     sprintf(parentVar,"temp%s%s",parentName->userName,refVarName);
-     if(parentInfo && class_info_is_generic_class(parentInfo)){
-             if(info->parentGenericModel){ //说明info也有泛型声明
-                 //Abc<E,F> extends AObject<E>
-                 if(!info->genericModel){
-                     error("定义了父类%qs，但自身%qs没有声明。",parentName->userName,refClassName->userName);
-                     return ;
-                 }
-                 int parentGenCount=generic_model_get_count(info->parentGenericModel);
-                 int parentDeclGenCount=class_info_get_generic_count(parentInfo);
-                 if(parentGenCount!=parentDeclGenCount){
-                     error("在子类%qs定义了父类%qs的泛型数据量与父类声明的数据不符。",refClassName->userName,parentName->userName);
-                     return ;
-                 }
-                 nboolean dotref=(!deref && *tick==0);
-                 if(!deref && *tick==0)
-                    n_string_append_printf(codes,"%s *%s=(%s *)(&%s);\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
-                 else
-                    n_string_append_printf(codes,"%s *%s=(%s *)%s;\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
-                 *tick=*tick+1;
-                 *genericCodesCount+=1;
-                 int i;
-                 for(i=0;i<parentGenCount;i++){
-                     GenericUnit *define=generic_model_get(info->parentGenericModel,i);
-                     GenericUnit *decGen=generic_model_get(parentInfo->genericModel,i);
-                     if(!define->isDefine && decGen->isDefine){
-                         error("定义是一个泛型，但声明是一个具体的类型。错误");
-                         return ;
-                     }
-                     if(define->isDefine && decGen->isDefine){
-                         nboolean re= generic_unit_equal(define,decGen);
-                         if(!re){
-                           error("定义是一个具体类型，声明也是一个具体的类型。但不相等!");
-                           return ;
-                         }
-                     }
-                     if(!define->isDefine && !decGen->isDefine){
-                         //从子类中找到这个泛型声明所对应的index
-                         char *genStr=define->name;
-                         int index=class_info_get_generic_index(info,genStr);
-                         if(index<0){
-                            error("在子类%qs,找不到泛型声明%qs !",refClassName->userName,genStr);
-                            return ;
-                         }
-                         fillGenericArray(codes,parentVar,i,refVarName,index,!dotref);
-                     }else if (define->isDefine && !decGen->isDefine){
-
-                           int size=define->size;
-                           int pointerCount=define->pointerCount;
-                           int genericType=define->genericType;
-                           char *typeName=define->name;
-                           char *genStr=decGen->name;
-                           printf("设父类的泛型 ---- typeName:%s,genericName:%s type:%d pointerCount:%d size:%d\n",
-                                   typeName,genStr,genericType,pointerCount,size);
-                           n_string_append_printf(codes,"strcpy(%s->%s[%d].typeName,\"%s\");\n",parentVar,genericArrayName,i,typeName==NULL?"":typeName);
-                           n_string_append_printf(codes,"%s->%s[%d].type=%d;\n",parentVar,genericArrayName,i,genericType);
-                           n_string_append_printf(codes,"%s->%s[%d].pointerCount=%d;\n",parentVar,genericArrayName,i,pointerCount);
-                           n_string_append_printf(codes,"%s->%s[%d].size=%d;\n",parentVar,genericArrayName,i,size);
-                     }
-                 }//end for
-             }else{
-                 int parentDeclGenCount=class_info_get_generic_count(parentInfo);
-                 nboolean dotref=(!deref && *tick==0);
-                 if(!deref && *tick==0)
-                    n_string_append_printf(codes,"%s *%s=(%s *)(&%s);\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
-                 else
-                    n_string_append_printf(codes,"%s *%s=(%s *)%s;\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
-                 printf("如果子类的泛型声明与父类的相同，用子类替换。%d\n",parentDeclGenCount);
-                 int i;
-                 for(i=0;i<parentDeclGenCount;i++){
-                    GenericUnit *decGen=generic_model_get(parentInfo->genericModel,i);
-                    if(!decGen->isDefine){
-                       char *genStr=decGen->name;
-                       int index=0;
-                       GenericData *data=findGenericData(genStr,genericArray,&index);
-                       printf("找子类，一直找到子类的%s为止。找到了吗：%d index:%d\n" ,genStr,data!=NULL,index);
-                       if(data!=NULL){
-                          fillGenericArray(codes,parentVar,i,data->varName,index,!dotref);
-                       }
-                    }
-                 }//end for
-                 *tick=*tick+1;
-                 *genericCodesCount+=1;
-            }
-            recursionInitParentInfo(self,parentVar,parentName,codes,genericArray,deref,tick,genericCodesCount);
-     }else if(parentInfo && !class_info_is_generic_class(parentInfo)){
-#if 0
+   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),refClassName);
+   if(info==NULL)
+      return;
+   ClassName *parentName=&info->parentName;
+   if(!parentName || !parentName->sysName)
+      return;
+   GenericData *data=(GenericData *)n_slice_new0(GenericData);
+   data->varName=n_strdup(refVarName);
+   data->info=info;
+   n_ptr_array_add(genericArray,data);
+   ClassInfo *parentInfo=class_mgr_get_class_info_by_class_name(class_mgr_get(),parentName);
+   char *genericArrayName=AET_GENERIC_ARRAY;
+   char parentVar[128];
+   sprintf(parentVar,"temp%s%s",parentName->userName,refVarName);
+   if(parentInfo && class_info_is_generic_class(parentInfo)){
+      if(info->parentGenericModel){ //说明info也有泛型声明
+         //Abc<E,F> extends AObject<E>
+         if(!info->genericModel){
+            error("定义了父类%qs，但自身%qs没有声明。",parentName->userName,refClassName->userName);
+            return ;
+         }
+         int parentGenCount=generic_model_get_count(info->parentGenericModel);
+         int parentDeclGenCount=class_info_get_generic_count(parentInfo);
+         if(parentGenCount!=parentDeclGenCount){
+            error("在子类%qs定义了父类%qs的泛型数据量与父类声明的数据不符。",refClassName->userName,parentName->userName);
+            return ;
+         }
+         nboolean dotref=(!deref && *tick==0);
          if(!deref && *tick==0)
-           n_string_append_printf(codes,"%s *%s=(%s *)(&%s);\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
+            n_string_append_printf(codes,"%s *%s=(%s *)(&%s);\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
          else
-           n_string_append_printf(codes,"%s *%s=(%s *)%s;\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
-#endif
+            n_string_append_printf(codes,"%s *%s=(%s *)%s;\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
          *tick=*tick+1;
-         recursionInitParentInfo(self,parentVar,parentName,codes,genericArray,deref,tick,genericCodesCount);
-     }
+         *genericCodesCount+=1;
+         int i;
+         for(i=0;i<parentGenCount;i++){
+            GenericUnit *define=generic_model_get(info->parentGenericModel,i);
+            GenericUnit *decGen=generic_model_get(parentInfo->genericModel,i);
+            if(!define->isDefine && decGen->isDefine){
+               error("定义是一个泛型，但声明是一个具体的类型。错误");
+               return ;
+            }
+            if(define->isDefine && decGen->isDefine){
+               nboolean re= generic_unit_equal(define,decGen);
+               if(!re){
+                  error("定义是一个具体类型，声明也是一个具体的类型。但不相等!");
+                  return ;
+               }
+            }
+            if(!define->isDefine && !decGen->isDefine){
+               //从子类中找到这个泛型声明所对应的index
+               char *genStr=define->name;
+               int index=class_info_get_generic_index(info,genStr);
+               if(index<0){
+                  error("在子类%qs,找不到泛型声明%qs !",refClassName->userName,genStr);
+                  return ;
+               }
+               fillGenericArray(codes,parentVar,i,refVarName,index,!dotref);
+            }else if (define->isDefine && !decGen->isDefine){
+               int size=define->size;
+               int pointerCount=define->pointerCount;
+               int genericType=define->genericType;
+               char *typeName=define->name;
+               char *genStr=decGen->name;
+               printf("设父类的泛型 ---- typeName:%s,genericName:%s type:%d pointerCount:%d size:%d\n",
+               typeName,genStr,genericType,pointerCount,size);
+               n_string_append_printf(codes,"strcpy(%s->%s[%d].typeName,\"%s\");\n",parentVar,genericArrayName,
+                     i,typeName==NULL?"":typeName);
+               n_string_append_printf(codes,"%s->%s[%d].type=%d;\n",parentVar,genericArrayName,i,genericType);
+               n_string_append_printf(codes,"%s->%s[%d].pointerCount=%d;\n",parentVar,genericArrayName,i,pointerCount);
+               n_string_append_printf(codes,"%s->%s[%d].size=%d;\n",parentVar,genericArrayName,i,size);
+            }
+         }//end for
+      }else{
+         int parentDeclGenCount=class_info_get_generic_count(parentInfo);
+         nboolean dotref=(!deref && *tick==0);
+         if(!deref && *tick==0)
+            n_string_append_printf(codes,"%s *%s=(%s *)(&%s);\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
+         else
+            n_string_append_printf(codes,"%s *%s=(%s *)%s;\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
+         printf("如果子类的泛型声明与父类的相同，用子类替换。%d\n",parentDeclGenCount);
+         int i;
+         for(i=0;i<parentDeclGenCount;i++){
+            GenericUnit *decGen=generic_model_get(parentInfo->genericModel,i);
+            if(!decGen->isDefine){
+               char *genStr=decGen->name;
+               int index=0;
+               GenericData *data=findGenericData(genStr,genericArray,&index);
+               printf("找子类，一直找到子类的%s为止。找到了吗：%d index:%d\n" ,genStr,data!=NULL,index);
+               if(data!=NULL){
+                  fillGenericArray(codes,parentVar,i,data->varName,index,!dotref);
+               }
+            }
+         }//end for
+         *tick=*tick+1;
+         *genericCodesCount+=1;
+      }
+      recursionInitParentInfo(self,parentVar,parentName,codes,genericArray,deref,tick,genericCodesCount);
+   }else if(parentInfo && !class_info_is_generic_class(parentInfo)){
+#if 0
+      if(!deref && *tick==0)
+         n_string_append_printf(codes,"%s *%s=(%s *)(&%s);\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
+      else
+         n_string_append_printf(codes,"%s *%s=(%s *)%s;\n",parentName->sysName,parentVar,parentName->sysName,refVarName);
+#endif
+      *tick=*tick+1;
+      recursionInitParentInfo(self,parentVar,parentName,codes,genericArray,deref,tick,genericCodesCount);
+   }
 }
 
 static void freeGenericData_cb(GenericData *item)
 {
-    n_free(item->varName);
-    n_slice_free(GenericData,item);
+   n_free(item->varName);
+   n_slice_free(GenericData,item);
 }
 
 /**
  * 让父类可能找到子类的泛型，比如父类泛型E,通过找子类的E,然后用子类的
  * _generic_1234_array的E对应的内容，替换父类的_generic_1234_array
  */
-char *new_strategy_recursion_init_parent_generic_info(NewStrategy *self,char *refVarName,ClassName *refClassName,nboolean deref)
+char *new_strategy_recursion_init_parent_generic_info(NewStrategy *self,char *refVarName,
+      ClassName *refClassName,nboolean deref)
 {
-     NString *codes=n_string_new("");
-     NPtrArray *genericArray=n_ptr_array_new_with_free_func(freeGenericData_cb);
-     int tick=0;
-     int genericCodesCount=0;
-     recursionInitParentInfo(self,refVarName,refClassName,codes,genericArray,deref,&tick,&genericCodesCount);
-     if(genericCodesCount==0){
-         n_string_free(codes,TRUE);
-         n_ptr_array_unref(genericArray);
-         return NULL;
-     }
-     char *result=NULL;
-     if(codes->len>0)
-         result=  n_string_free(codes,FALSE);
-     else
-        n_string_free(codes,TRUE);
-     n_ptr_array_unref(genericArray);
-     return result;
+   NString *codes=n_string_new("");
+   NPtrArray *genericArray=n_ptr_array_new_with_free_func(freeGenericData_cb);
+   int tick=0;
+   int genericCodesCount=0;
+   recursionInitParentInfo(self,refVarName,refClassName,codes,genericArray,deref,&tick,&genericCodesCount);
+   if(genericCodesCount==0){
+      n_string_free(codes,TRUE);
+      n_ptr_array_unref(genericArray);
+      return NULL;
+   }
+   char *result=NULL;
+   if(codes->len>0)
+      result=  n_string_free(codes,FALSE);
+   else
+      n_string_free(codes,TRUE);
+   n_ptr_array_unref(genericArray);
+   return result;
 }
 
 
@@ -433,8 +434,9 @@ static void addMiddleCodes(NewStrategy *self,char *varName,ClassName *className,
    if(modifyGenericCodes!=NULL)
       n_string_append(codes,modifyGenericCodes);
 
-   char *initFuncName=aet_utils_create_init_method(className->sysName);
-   n_string_append_printf(codes,"\t%s(%s);\n",initFuncName,varName);
+   char initFuncName[256];
+   aet_utils_create_init_method(className->sysName,initFuncName);
+   n_string_append_printf(codes,"\t%s.%s(%s);\n",className->userName,initFuncName,varName);
    /**
    * class_init_override_parent_ref不再调用，该方法被classinit.c 中的modifyParentMethod替换，并且在
    * class_init_create_init_define中调用,比较重大的改变。解决BUG，子类定义的函数（没有声明的情况下）不能
@@ -466,6 +468,55 @@ static void addMiddleCodes(NewStrategy *self,char *varName,ClassName *className,
    }
 }
 
+static void addMiddleCodes_for_device(NewStrategy *self,char *varName,ClassName *className,
+        char *modifyGenericCodes, char *ctorStr,nboolean fromHeap,NString *codes,location_t ctorLoc)
+{
+   ClassInit *classInit=((NewStrategy *)self)->classInit;
+   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   if(modifyGenericCodes!=NULL)
+      n_string_append(codes,modifyGenericCodes);
+
+   //生成调用类初始化方法 TFirst.TFirst_init_object_device(_notv2_6TFirst0);
+   char initFuncName[256];
+   aet_utils_create_init_method_for_device(className->sysName,initFuncName);
+   n_string_append_printf(codes,"\t%s.%s(%s);\n",className->userName,initFuncName,varName);
+   /**
+   * class_init_override_parent_ref不再调用，该方法被classinit.c 中的modifyParentMethod替换，并且在
+   * class_init_create_init_define中调用,比较重大的改变。解决BUG，子类定义的函数（没有声明的情况下）不能
+   * 替换父类的同名同参数函数的问题。
+   */
+   char *undef=class_init_coverage_undef_for_device(classInit,className,varName);
+   //printf("newstrategy.c addMiddleCodes %s\n",freeChild);
+   if(undef!=NULL){
+      n_string_append(codes,"\t");
+      n_string_append(codes,undef);
+      n_free(undef);
+   }
+   //如果不是堆分配的内存把objectSize设为0
+   if(!fromHeap)
+      n_string_append_printf(codes,"\t%s->objectSize=0;\n",varName);
+   if(ctorStr!=NULL){
+      n_string_append_printf(codes,"\t%s *ctorObj=%s->%s;\n",className->sysName,varName,ctorStr);
+      n_string_append(codes,"\tif(ctorObj==NULL){\n");
+      n_string_append_printf(codes,"\t\tprintf(\"执行构造函数%s时，返回空值。\\n\");\n",className->userName);
+      n_string_append_printf(codes,"\t\tif(%s->objectSize>0){\n",varName);
+      char unrefName[256];
+      aet_utils_create_unref_name_for_device(className->userName,unrefName);
+      ClassFunc *unrefFunc = func_mgr_get_device_unref(func_mgr_get(),className);
+      if(!unrefFunc){
+         error_at(info->declLoc,"%qs 没有声明设备类型的析构函数。\n",className->userName);
+      }else{
+         n_string_append_printf(codes,"\t\t\t%s->%s();\n",varName,unrefName);
+      }
+      n_string_append_printf(codes,"\t\t\t%s=NULL;\n",varName);
+      n_string_append(codes,"\t\t}\n");
+      n_string_append(codes,"\t}\n");
+   }else{
+      //应该报错
+      n_error("类%s没有构造函数，报告此错误。",className->userName);
+   }
+}
+
 /**
  * rtcs=({ TFirst *_notv2_6TFirst0;
 _notv2_6TFirst0=TFirst.newObject(sizeof(TFirst));
@@ -475,7 +526,7 @@ _notv2_6TFirst0=TFirst.newObject(sizeof(TFirst));
 static void new_strategy_create_common_heap_codes(NewStrategy *self,char *varName,ClassName *className,
       GenericModel *genericDefine,char *undefineImplCodes,
       char *ctorStr,NString *codes,nboolean addSSemicolon,
-      tree mtcsPlatType,nboolean needVarDecl)
+      tree mtcsPlatType,nboolean needVarDecl,location_t ctorLoc)
 {
    ClassInit *classInit=((NewStrategy *)self)->classInit;
    ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
@@ -523,7 +574,49 @@ static void new_strategy_create_common_heap_codes(NewStrategy *self,char *varNam
    addMiddleCodes(self,varName,className,undefineImplCodes, ctorStr,TRUE,codes);
    n_string_append_printf(codes,"\t%s;\n",varName);
    n_string_append_printf(codes,"})%s\n",addSSemicolon?";":"");
+}
 
+/**
+ * 在设备函数或核函数中创建对象
+ */
+static void new_strategy_create_common_heap_codes_for_device(NewStrategy *self,char *varName,ClassName *className,
+      GenericModel *genericDefine,char *undefineImplCodes,
+      char *ctorStr,NString *codes,nboolean addSSemicolon,
+      tree mtcsPlatType,nboolean needVarDecl,location_t ctorLoc)
+{
+   ClassInit *classInit=((NewStrategy *)self)->classInit;
+   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   if(needVarDecl){
+      char *genericCodes = generic_model_create_codes(genericDefine);
+      if(!genericCodes){
+         n_string_append_printf(codes,"({\n \t%s *%s;\n",className->sysName,varName);
+      }else{
+         error_at(input_location,"核函数或设备函数内不允许创建泛型对象。");
+         n_string_append_printf(codes,"({\n \t%s%s *%s;\n",className->sysName,genericCodes,varName);
+         n_free(genericCodes);
+      }
+   }else{
+      n_string_append(codes,"({\n");
+   }
+
+   if(mtcsPlatType){
+      printf("new_strategy_create_common_heap_codes_for_device---- %lu\n",(unsigned long)mtcsPlatType);
+      n_ptr_array_add(self->mtcsPlatformAndDevnum,mtcsPlatType);
+   }
+   if(mtcsPlatType==NULL_TREE)
+      n_string_append(codes,"\tunsigned int _mtcsPlatType=0;\n");
+   else
+      n_string_append_printf(codes,"\tint _mtcsPlatType=%s %d %lu;\n",
+            RID_AET_GOTO_STR,GOTO_MTCS_CREATE_OBJ,(unsigned long)mtcsPlatType);
+
+   n_string_append_printf(codes,"\t%s=malloc(sizeof(%s));\n",varName, className->sysName);
+
+   n_string_append_printf(codes,"\t%s->objectSize=sizeof(%s);\n",varName,className->sysName);
+   n_string_append_printf(codes,"\t%s->%s=_mtcsPlatType;\n",varName,AET_MTCS_PLATFORM_TYPE_VAR_NAME);
+   n_string_append_printf(codes,"\t%s->%s=%d;\n",varName,AET_MAGIC_NAME,AET_MAGIC_NAME_VALUE);
+   addMiddleCodes_for_device(self,varName,className,undefineImplCodes, ctorStr,TRUE,codes,ctorLoc);
+   n_string_append_printf(codes,"\t%s;\n",varName);
+   n_string_append_printf(codes,"})%s\n",addSSemicolon?";":"");
 }
 
 /**
@@ -723,11 +816,15 @@ static char *newObject(NewStrategy *self,char *tempVarName,GenericModel *generic
  */
 void new_strategy_new_object(NewStrategy *self,char *tempVarName, GenericModel *genericDefine,
       ClassName *className,char *ctorStr,NString *codes,nboolean addSemision,
-      tree mtcsPlatType,nboolean needVarDecl)
+      tree mtcsPlatType,nboolean needVarDecl,location_t ctorLoc)
 {
    char *modifyGenericCodes=newObject(self,tempVarName,genericDefine,className);
-   new_strategy_create_common_heap_codes(self,tempVarName,className,genericDefine,
-         modifyGenericCodes,ctorStr,codes,addSemision,mtcsPlatType,needVarDecl);
+   if(!(self->parser->isAet && mtcs_info_get_func_type(current_function_decl)!=MTCS_FUNC_NOT))
+      new_strategy_create_common_heap_codes(self,tempVarName,className,genericDefine,
+            modifyGenericCodes,ctorStr,codes,addSemision,mtcsPlatType,needVarDecl,ctorLoc);
+   else
+      new_strategy_create_common_heap_codes_for_device(self,tempVarName,className,genericDefine,
+            modifyGenericCodes,ctorStr,codes,addSemision,mtcsPlatType,needVarDecl,ctorLoc);
    if(modifyGenericCodes)
       n_free(modifyGenericCodes);
 }
@@ -780,41 +877,44 @@ static void replaceGenericModel(NewStrategy *self,tree var)
  */
 void new_strategy_new_object_from_stack(NewStrategy *self,tree var,ClassName *className,NString *codes)
 {
-    char *varName=IDENTIFIER_POINTER(DECL_NAME(var));
-    replaceGenericModel(self,var);
-    GenericModel *genericDefine= c_aet_get_generics_model(var);
-    ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
-    tree ctor=c_aet_get_ctor_codes(var);
-    char *ctorStr=NULL;
-    if(aet_utils_valid_tree(ctor)){
-       ctorStr=IDENTIFIER_POINTER(ctor);
-    }
-    tree mtcsPlatType =  c_aet_get_mtcs_plat_type(var);
-    n_debug("在这里调用 new_strategy_new_object_from_stack mtcsplatformType:%p\n",mtcsPlatType);
-    char *tempVarName=class_util_create_new_object_temp_var_name(className->sysName,CREATE_OBJECT_METHOD_STACK);
-    char *undefineImplCodes=newObject(self,tempVarName,genericDefine,className);
-    char *genericCodes = generic_model_create_codes(genericDefine);
-    if(!genericCodes)
-       n_string_append_printf(codes,"\t%s *%s=(%s *)(&%s);\n",
-             className->sysName,tempVarName,className->sysName,varName);
-    else{
-       //生成代泛型的源代码 这样编译器解析  _notv1_6TFirst0 时就会变泛型设为变量 _notv1_6TFirst0中
-       //TFirst<int> *_notv1_6TFirst0=(TFirst *)(&avbc);
-       //如果构造函数中有泛型声明，不会报找不到函数错识
-       n_string_append_printf(codes,"\t%s%s *%s=(%s *)(&%s);\n",
-                    className->sysName,genericCodes,tempVarName,className->sysName,varName);
-       n_free(genericCodes);
-    }
-    if(mtcsPlatType==NULL_TREE)
-       n_string_append(codes,"\tunsigned int _mtcsPlatType=0;\n");
-    else
-       n_string_append_printf(codes,"\tint _mtcsPlatType=%s %d %lu;\n",
-             RID_AET_GOTO_STR,GOTO_MTCS_CREATE_OBJ,(unsigned long)mtcsPlatType);
+   char *varName=IDENTIFIER_POINTER(DECL_NAME(var));
+   replaceGenericModel(self,var);
+   GenericModel *genericDefine= c_aet_get_generics_model(var);
+   ClassInfo *info=class_mgr_get_class_info_by_class_name(class_mgr_get(),className);
+   tree ctor=c_aet_get_ctor_codes(var);
+   char *ctorStr=NULL;
+   if(aet_utils_valid_tree(ctor))
+      ctorStr=IDENTIFIER_POINTER(ctor);
 
-    n_string_append_printf(codes,"\t%s->%s=_mtcsPlatType;\n",tempVarName,AET_MTCS_PLATFORM_TYPE_VAR_NAME);
-    addMiddleCodes(self,tempVarName,className,undefineImplCodes, ctorStr,FALSE,codes);
-    free(tempVarName);
-
+   tree mtcsPlatType =  c_aet_get_mtcs_plat_type(var);
+   n_debug("在这里调用 new_strategy_new_object_from_stack mtcsplatformType:%p\n",mtcsPlatType);
+   char *tempVarName=class_util_create_new_object_temp_var_name(className->sysName,CREATE_OBJECT_METHOD_STACK);
+   char *undefineImplCodes=newObject(self,tempVarName,genericDefine,className);
+   char *genericCodes = generic_model_create_codes(genericDefine);
+   if(!genericCodes)
+      n_string_append_printf(codes,"\t%s *%s=(%s *)(&%s);\n",
+            className->sysName,tempVarName,className->sysName,varName);
+   else{
+      //生成代泛型的源代码 这样编译器解析  _notv1_6TFirst0 时就会变泛型设为变量 _notv1_6TFirst0中
+      //TFirst<int> *_notv1_6TFirst0=(TFirst *)(&avbc);
+      //如果构造函数中有泛型声明，不会报找不到函数错识
+      n_string_append_printf(codes,"\t%s%s *%s=(%s *)(&%s);\n",
+      className->sysName,genericCodes,tempVarName,className->sysName,varName);
+      n_free(genericCodes);
+   }
+   if(!(self->parser->isAet && mtcs_info_get_func_type(current_function_decl)!=MTCS_FUNC_NOT)){
+      if(mtcsPlatType==NULL_TREE)
+         n_string_append(codes,"\tunsigned int _mtcsPlatType=0;\n");
+      else
+         n_string_append_printf(codes,"\tint _mtcsPlatType=%s %d %lu;\n",
+               RID_AET_GOTO_STR,GOTO_MTCS_CREATE_OBJ,(unsigned long)mtcsPlatType);
+      n_string_append_printf(codes,"\t%s->%s=_mtcsPlatType;\n",tempVarName,AET_MTCS_PLATFORM_TYPE_VAR_NAME);
+      addMiddleCodes(self,tempVarName,className,undefineImplCodes, ctorStr,FALSE,codes);
+   }else{
+      n_string_append_printf(codes,"\t%s->%s = 0;\n",tempVarName,AET_MTCS_PLATFORM_TYPE_VAR_NAME);
+      addMiddleCodes_for_device(self,tempVarName,className,undefineImplCodes, ctorStr,FALSE,codes,input_location);
+   }
+   free(tempVarName);
 }
 
 /**
@@ -827,14 +927,19 @@ void new_strategy_new_object_from_stack_no_name(NewStrategy *self,char *varName,
    char *tempVarName=class_util_create_new_object_temp_var_name(className->sysName,CREATE_OBJECT_METHOD_STACK);
    char *undefineImplCodes=newObject(self,tempVarName,genericDefine,className);
    n_string_append_printf(codes,"\t%s *%s=(%s *)(&%s);\n",className->sysName,tempVarName,className->sysName,varName);
-   if(mtcsPlatType==NULL_TREE)
-      n_string_append(codes,"\tunsigned int _mtcsPlatType=0;\n");
-   else
-      n_string_append_printf(codes,"\tint _mtcsPlatType=%s %d %lu;\n",
-               RID_AET_GOTO_STR,GOTO_MTCS_CREATE_OBJ,(unsigned long)mtcsPlatType);
+   if(!(self->parser->isAet && mtcs_info_get_func_type(current_function_decl)!=MTCS_FUNC_NOT)){
+      if(mtcsPlatType==NULL_TREE)
+         n_string_append(codes,"\tunsigned int _mtcsPlatType=0;\n");
+      else
+         n_string_append_printf(codes,"\tint _mtcsPlatType=%s %d %lu;\n",
+                  RID_AET_GOTO_STR,GOTO_MTCS_CREATE_OBJ,(unsigned long)mtcsPlatType);
 
-   n_string_append_printf(codes,"\t%s->%s=_mtcsPlatType;\n",tempVarName,AET_MTCS_PLATFORM_TYPE_VAR_NAME);
-   addMiddleCodes(self,tempVarName,className,undefineImplCodes, ctorStr,FALSE,codes);
+      n_string_append_printf(codes,"\t%s->%s = _mtcsPlatType;\n",tempVarName,AET_MTCS_PLATFORM_TYPE_VAR_NAME);
+      addMiddleCodes(self,tempVarName,className,undefineImplCodes, ctorStr,FALSE,codes);
+   }else{
+      n_string_append_printf(codes,"\t%s->%s = 0;\n",tempVarName,AET_MTCS_PLATFORM_TYPE_VAR_NAME);
+      addMiddleCodes_for_device(self,tempVarName,className,undefineImplCodes, ctorStr,FALSE,codes,input_location);
+   }
    free(tempVarName);
 }
 
@@ -853,7 +958,6 @@ tree  new_strategy_get_mtcs_plat_and_dev(NewStrategy *self,unsigned long address
    }
    return NULL_TREE;
 }
-
 
 void  new_strategy_init(NewStrategy *self)
 {

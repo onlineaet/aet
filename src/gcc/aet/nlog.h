@@ -94,6 +94,9 @@ nboolean         n_log_is_debug_file(char *file,char *func);
 
 #define IF_N_LOG_FILE   if(n_log_is_debug_file(__FILE__,N_STRFUNC))
 
+#define ENABLE_AET_DEBUG 1
+
+#ifdef ENABLE_AET_DEBUG
 #define n_error(format...)   N_STMT_START {                                          \
                                n_log_structured_standard (N_LOG_LEVEL_ERROR, \
                                                           __FILE__, N_STRINGIFY (__LINE__), \
@@ -110,6 +113,13 @@ nboolean         n_log_is_debug_file(char *file,char *func);
 #define n_debug(format...)    n_log_structured_standard (N_LOG_LEVEL_DEBUG, \
                                                          __FILE__, N_STRINGIFY (__LINE__), \
                                                          N_STRFUNC, format)
+
+#else
+#define n_error(format...)  ((void)0)
+#define n_warning(format...)   ((void)0)
+#define n_info(format...)   ((void)0)
+#define n_debug(format...)  ((void)0)
+#endif
 
 void n_return_if_fail_warning (const char *pretty_function,const char *expression);
 

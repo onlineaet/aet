@@ -1162,10 +1162,9 @@ void mtcs_dfscan_df_process_deferred_rescans (MtcsDfscan *self)
    EXECUTE_IF_SET_IN_BITMAP (tmp, 0, uid, bi){
       struct df_insn_info *insn_info = DF_INSN_UID_SAFE_GET (uid);
       if (insn_info){
-         n_debug("mtcsdfscan.c df_process_deferred_rescans 33\n");
+         //n_debug("mtcsdfscan.c df_process_deferred_rescans 33\n");
          mtcs_dfscan_df_insn_rescan/*!df_insn_rescan*/(self,insn_info->insn);
-         n_debug("mtcsdfscan.c df_process_deferred_rescans 33xx\n");
-
+        // n_debug("mtcsdfscan.c df_process_deferred_rescans 33xx\n");
       }
    }
 
@@ -1173,7 +1172,7 @@ void mtcs_dfscan_df_process_deferred_rescans (MtcsDfscan *self)
    EXECUTE_IF_SET_IN_BITMAP (tmp, 0, uid, bi){
       struct df_insn_info *insn_info = DF_INSN_UID_SAFE_GET (uid);
       if (insn_info){
-         n_debug("mtcsdfscan.c df_process_deferred_rescans 44\n");
+        // n_debug("mtcsdfscan.c df_process_deferred_rescans 44\n");
          mtcs_dfscan_df_notes_rescan/*!df_notes_rescan*/(self,insn_info->insn);
       }
    }
@@ -1184,25 +1183,24 @@ void mtcs_dfscan_df_process_deferred_rescans (MtcsDfscan *self)
    bitmap_clear (&df->insns_to_delete);
    bitmap_clear (&df->insns_to_rescan);
    bitmap_clear (&df->insns_to_notes_rescan);
-   n_debug("mtcsdfscan.c df_process_deferred_rescans 55 no_insn_rescan:%d defer_insn_rescan:%d df->redo_entry_and_exit:%d\n",
-         no_insn_rescan,defer_insn_rescan,df->redo_entry_and_exit);
+   //n_debug("mtcsdfscan.c df_process_deferred_rescans 55 no_insn_rescan:%d defer_insn_rescan:%d df->redo_entry_and_exit:%d\n",
+        // no_insn_rescan,defer_insn_rescan,df->redo_entry_and_exit);
 
    if (no_insn_rescan)
       mtcs_dfcore_df_set_flags/*!df_set_flags*/(mtcsDfcore,DF_NO_INSN_RESCAN);
    if (defer_insn_rescan)
       mtcs_dfcore_df_set_flags/*!df_set_flags*/(mtcsDfcore,DF_DEFER_INSN_RESCAN);
-   n_debug("mtcsdfscan.c df_process_deferred_rescans 66\n");
+  // n_debug("mtcsdfscan.c df_process_deferred_rescans 66\n");
 
    /* If someone changed regs_ever_live during this pass, fix up the
    entry and exit blocks.  */
    if (df->redo_entry_and_exit){
-      n_debug("mtcsdfscan.c df_process_deferred_rescans 66aa mtcs_dfscan_df_update_entry_exit_and_calls\n");
+     // n_debug("mtcsdfscan.c df_process_deferred_rescans 66aa mtcs_dfscan_df_update_entry_exit_and_calls\n");
 
       mtcs_dfscan_df_update_entry_exit_and_calls/*!df_update_entry_exit_and_calls*/(self);
       df->redo_entry_and_exit = false;
    }
-   n_debug("mtcsdfscan.c df_process_deferred_rescans 77\n");
-
+   //n_debug("mtcsdfscan.c df_process_deferred_rescans 77\n");
 }
 
 
@@ -2115,7 +2113,7 @@ static void df_install_ref (MtcsDfscan *self,df_ref this_ref,
    unsigned int regno = DF_REF_REGNO (this_ref);
    /* Add the ref to the reg_{def,use,eq_use} chain.  */
    df_ref head = reg_info->reg_chain;
-   n_debug("mtcsdfscan.c df_install_ref 00 regno:%d new_df:%p %d this_ref:%p\n",regno,reg_info,reg_info->n_refs,this_ref);
+   //n_debug("mtcsdfscan.c df_install_ref 00 regno:%d new_df:%p %d this_ref:%p\n",regno,reg_info,reg_info->n_refs,this_ref);
 
    reg_info->reg_chain = this_ref;
    reg_info->n_refs++;
@@ -2325,7 +2323,7 @@ static df_ref df_ref_create_structure (MtcsDfscan *self,enum df_ref_class cl,
       else if (DF_REF_FLAGS (this_ref) & DF_REF_IN_NOTE)
          collection_rec->eq_use_vec.safe_push (this_ref);
       else{
-         n_debug("mtcsdfscan.c df_ref_create_structure 真正存入数据到 use_vec this_ref:%p\n",this_ref);
+         //n_debug("mtcsdfscan.c df_ref_create_structure 真正存入数据到 use_vec this_ref:%p\n",this_ref);
          collection_rec->use_vec.safe_push (this_ref);
       }
    }else
@@ -2902,8 +2900,8 @@ static void df_insn_refs_collect (MtcsDfscan *self,class df_collection_rec *coll
 
    /* Process REG_EQUIV/REG_EQUAL notes.  */
    for (note = REG_NOTES (insn_info->insn); note; note = XEXP (note, 1)){
-      n_debug("mtcsdfscan.c df_insn_refs_collect 收集 00 REG_NOTE_KIND (note):%d %d %d %d\n",
-            REG_NOTE_KIND (note),REG_EQUIV,REG_EQUAL,REG_NON_LOCAL_GOTO);
+      //n_debug("mtcsdfscan.c df_insn_refs_collect 收集 00 REG_NOTE_KIND (note):%d %d %d %d\n",
+           // REG_NOTE_KIND (note),REG_EQUIV,REG_EQUAL,REG_NON_LOCAL_GOTO);
       switch (REG_NOTE_KIND (note)){
          case REG_EQUIV:
          case REG_EQUAL:
@@ -2934,7 +2932,7 @@ static void df_insn_refs_collect (MtcsDfscan *self,class df_collection_rec *coll
    that a qsort on the defs is unnecessary in most cases.  */
    df_defs_record(self,collection_rec,PATTERN (insn_info->insn), bb, insn_info, 0);
    /* Record the register uses.  */
-   n_debug("mtcsdfscan.c df_insn_refs_collect 11 做uses收集 \n");
+   //n_debug("mtcsdfscan.c df_insn_refs_collect 11 做uses收集 \n");
 
    df_uses_record(self,collection_rec,&PATTERN (insn_info->insn), DF_REF_REG_USE, bb, insn_info, 0);
    /* DF_REF_CONDITIONAL needs corresponding USES. */

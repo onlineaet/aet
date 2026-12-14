@@ -1,3 +1,79 @@
+2026-12-15
+
+### 完善 MTCS 设备端对象模型及成员函数调用机制
+
+本次更新从语言、编译器和运行时三个层面，完成了 AET 对象模型向设备执行环境的一次架构扩展。
+
+主要工作是将 AET 对象模型中的构造、析构、成员函数调用及继承机制纳入设备端编译体系，同时调整主机与设备端的编译表示、函数调用关系及对象生命周期管理机制。
+
+**1. 语言层：扩展对象模型的设备端语义**
+
+- 将类初始化方法由全局函数调整为类静态函数，使其能够进入 AET 主机端和设备端编译体系。
+- 完善设备端构造函数和析构函数支持，涵盖系统默认生成及用户定义的构造、析构函数。
+- 将 `new$` 对象创建流程拆分为主机端和设备端两套处理路径。
+- 完善设备端对象的 `unref` 覆盖机制，使具体设备对象能够调用对应的析构处理。
+
+**2. 编译器层：完善主机与设备端编译机制**
+
+- 完善 GCC Tree 与 MTCS 独立 Tree 之间的转换机制，实现主机端与设备端编译表示的转换。
+- 改进主机端 GIMPLE 函数体向设备端的复制与转换，完善 SSA 名称、类型及 Machine Mode 的映射关系。
+- 调整设备端 `cgraph_node` 的创建与克隆机制，完善函数克隆节点的生命周期及调用图维护。
+- 改进设备端 Inline Expansion 处理，使不同内联调用点使用独立的函数克隆节点，解决多个调用点之间的节点复用及调用图关系维护问题。
+- 移植并适配 GCC Alias Analysis 机制，建立独立的 MTCS Alias Set 管理，解决主机端与设备端类型系统之间的 Alias Set 隔离问题。
+- 完善设备端调用图重建过程中的函数 Alias 处理，通过 `ultimate_alias_target()` 解析主机端函数别名，结合 `getMtcsFuncNode()` 定位对应的 MTCS 函数节点，并在 `rebuild_edges()` 中重建 GIMPLE 调用关系，避免为 Alias 创建独立的设备端调用图节点。
+- 重构 `super$` 的编译期实现，取消依赖类初始化的运行时函数指针设置及编译单元数组，改为通过二次编译生成函数表和对应的字符串索引表。
+- 完善 `mic` 接口声明与 `mii` 平台实现的关联机制，支持将接口调用解析到对应的平台实现，并生成设备端调用代码。
+- 修复 RTL 到 PTX 代码生成过程中部分指令生成缺失的问题。
+
+**3. 运行时层：分离主机与设备端对象执行机制**
+
+- 取消类初始化过程中通过加锁设置对象函数指针及建立 `super$` 调用关系的运行时操作，使类初始化不再承担这些任务。
+- 分离主机端与设备端的对象初始化处理。
+- 分离主机端与设备端的对象创建及构造过程。
+- 完善设备端对象的引用计数、`unref` 调用及析构处理。
+- 调整对象自动清理机制，使设备端对象清理能够调用对应的设备端实现。
+
+2026-12-15
+
+### Enhance the MTCS Device-Side Object Model and Member Function Call Mechanism
+
+This update extends the AET object model to device execution environments across three layers: the language, compiler, and runtime.
+
+The main work integrates object construction, destruction, member function calls, and inheritance mechanisms into the device-side compilation system. It also improves the compilation representations, function call relationships, and object lifecycle management for both host and device code.
+
+**1. Language Layer: Extend Object Model Semantics for Device Execution**
+
+- Change class initialization methods from global functions to static class methods, allowing them to participate in both host-side and device-side AET compilation.
+- Extend device-side support for constructors and destructors, including both compiler-generated default functions and user-defined constructors and destructors.
+- Split the `new$` object creation process into separate host-side and device-side paths.
+- Improve the device-side `unref` override mechanism, allowing concrete device objects to invoke their corresponding destruction logic.
+
+**2. Compiler Layer: Improve Host and Device Compilation Mechanisms**
+
+- Improve the conversion mechanism between GCC Trees and the independent MTCS Tree representation, enabling conversion between host-side and device-side compilation representations.
+- Improve the copying and transformation of host-side GIMPLE function bodies for device-side compilation, including the mapping of SSA names, types, and Machine Modes.
+- Adjust the creation and cloning of device-side `cgraph_node` instances, improving function clone lifecycle management and call graph maintenance.
+- Improve device-side Inline Expansion so that each inline call site uses an independent function clone node, resolving node reuse issues across multiple call sites and ensuring correct call graph maintenance.
+- Port and adapt GCC's Alias Analysis mechanism, establishing independent MTCS Alias Set management to ensure Alias Set isolation between host-side and device-side type systems.
+- Improve function alias handling during device-side call graph reconstruction. Resolve host-side function aliases using `ultimate_alias_target()`, locate the corresponding MTCS function node through `getMtcsFuncNode()`, and rebuild GIMPLE call relationships in `rebuild_edges()`, avoiding the creation of separate device-side call graph nodes for aliases.
+- Refactor the compile-time implementation of `super$`. Remove the runtime function pointer initialization and compilation-unit arrays previously required by class initialization, replacing them with function tables and corresponding string index tables generated through a second compilation pass.
+- Improve the association between `mic` interface declarations and `mii` platform implementations, enabling interface calls to be resolved to their corresponding platform implementations and device-side call code to be generated.
+- Fix missing instruction generation in the RTL-to-PTX code generation process.
+
+**3. Runtime Layer: Separate Host and Device Object Execution Mechanisms**
+
+- Remove the runtime operations that used locking during class initialization to assign object function pointers and establish `super$` call relationships, eliminating these responsibilities from class initialization.
+
+- Separate host-side and device-side object initialization.
+
+- Separate host-side and device-side object creation and construction processes.
+
+- Improve reference counting, `unref` invocation, and destruction handling for device-side objects.
+
+- Adjust automatic object cleanup so that device-side objects use the corresponding device-side cleanup implementation.
+
+  
+
 2026-11-05
 
 ##### 本次更新主要完善了 AET 的类对象生命周期管理和所有权规则，优化接口内部结构及 `ref/unref` 调用机制，并调整 `varof$` 的编译期实现方式。同时，增强了 MTCS 设备端支持，实现构造函数、析构函数及聚合类型返回值的设备代码生成，并修复了 `__global__` 与 CUDA 头文件的宏定义冲突。

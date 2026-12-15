@@ -99,12 +99,12 @@ static tree replaceUnrefCall(location_t loc,tree call)
    if(TREE_CODE(selfref)==NOP_EXPR)
       selfref = TREE_OPERAND(selfref,0);
    ClassInfo *info = class_mgr_get_class_info_by_type(class_mgr_get(),TREE_TYPE(selfref));
-   printf("info is ----%p %s\n",info,info->className.sysName);
-   aet_print_tree(selfref);
+   n_debug("mtcsclass.c replaceUnrefCall 00 %p %s\n",info,info->className.sysName);
+   //aet_print_tree(selfref);
    ClassFunc *unrefFunc = func_mgr_get_device_unref(func_mgr_get(),&info->className);
-   printf("replaceUnrefCall --- %s\n",unrefFunc->orgiName);
-   aet_print_tree(unrefFunc->fieldDecl);
-   aet_print_tree(unrefFunc->fromImplDefine);
+   n_debug("mtcsclass.c replaceUnrefCall 11 %s\n",unrefFunc->orgiName);
+   //aet_print_tree(unrefFunc->fieldDecl);
+   //aet_print_tree(unrefFunc->fromImplDefine);
 
    tree fieldname=get_identifier(unrefFunc->mangleFunName);
    tree indirect=build_indirect_ref (loc,selfref,RO_ARROW);
@@ -116,9 +116,8 @@ static tree replaceUnrefCall(location_t loc,tree call)
    tree newCallExpr = c_build_function_call_vec (loc, vNULL, compref,parms, NULL);
 
    release_tree_vector (parms);
-   printf("info is -xx---%p\n",info);
-
-   aet_print_tree(newCallExpr);
+   n_debug("mtcsclass.c replaceUnrefCall 22 %p\n",info);
+   //aet_print_tree(newCallExpr);
    return newCallExpr;
 }
 
@@ -154,9 +153,9 @@ tree mtcs_class_call_replace(MtcsClass *self,location_t loc,tree call,ClassFunc 
 MtcsClass *mtcs_class_new()
 {
    MtcsClass *self = n_slice_alloc0 (sizeof(MtcsClass));
-	mtcsClassInit(self);
-	self->parser = aet_parser_get();
-	return self;
+   mtcsClassInit(self);
+   self->parser = aet_parser_get();
+   return self;
 }
 
 

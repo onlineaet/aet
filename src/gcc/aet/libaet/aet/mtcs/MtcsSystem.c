@@ -67,7 +67,7 @@ impl$  MtcsSystem {
             cloneObject = MtcsMem.malloc(size,att);
             MtcsMem.memcpy(cloneObject,(void*)obj,size,MtcsCpyKind.HOST2DEV);
             kernelParams[0]=&cloneObject;
-            printf("MtcsSystem.c lanuch 88 栈对象复制到托管内存了--- 对象大小:%d\n",size);
+            a_debug("MtcsSystem.c lanuch 88 栈对象复制到托管内存了--- 对象大小:%d\n",size);
          }
       }
 //      printf("lanuch 00 -- inClassObj:%p staticFunc:%d funcName:%s grid(%d,%d,%d) block(%d,%d,%d)\n",

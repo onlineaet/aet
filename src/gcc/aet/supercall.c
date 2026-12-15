@@ -210,7 +210,6 @@ static tree createFunctionDecl(location_t loc,ClassFunc *func,char *trueName,cha
 {
    char *fname = trueName?trueName:func->mangleFunName;
    tree decl = lookup_name(get_identifier(fname));
-   printf("createFunctionDecl --- %s %p\n",fname,decl);
    if(decl)
       return decl;
    tree fntype=TREE_TYPE(func->fieldDecl);

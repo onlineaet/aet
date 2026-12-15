@@ -268,7 +268,7 @@ static void class_impl_external_declaration (ClassImpl *self)
 
             class_finalize_build_unref_define(self->classFinalize,loc,self->className,codes);
             class_finalize_build_unref_define_for_device(self->classFinalize,loc,self->className,codes);
-            //printf("缺省的源代码:\n%s\n",codes->str);
+            n_debug("缺省的源代码:\n%s\n",codes->str);
             n_string_append_printf(codes,"%s %d;\n",RID_AET_GOTO_STR,GOTO_COMPLETE_CLASS_IMPL);
             backToken(self);
             aet_utils_add_token_with_location(parse_in,codes->str,strlen(codes->str),loc);
@@ -2067,7 +2067,7 @@ void class_impl_complete_class_impl(ClassImpl *self)
    NString *codes=n_string_new("");
    class_init_create_static_init_func_define(self->classInit,self->className,codes);
    class_init_create_static_init_func_define_for_device(self->classInit,self->className,codes);
-   //printf("完成静态初始化的源代码:\n%s\n",codes->str);
+   n_debug("完成静态初始化的源代码:\n%s\n",codes->str);
    n_string_append_printf(codes,"%s %d;\n",RID_AET_GOTO_STR,GOTO_RESTORE_TOKEN);
    backToken(self);
    aet_utils_add_token_with_location(parse_in,codes->str,strlen(codes->str),self->implBraceLoc);

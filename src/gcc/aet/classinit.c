@@ -49,7 +49,6 @@ AET was originally developed  by the zclei@sina.com at guiyang china .
 #include "mtcsparser.h"
 #include "classparser.h"
 
-
 /**
  * 重要的改变：2022-02-26之前
  * 给父类的域方法或父类实现的接口方法赋值都是在newstrategy.c的
@@ -1187,7 +1186,7 @@ void class_init_create_static_init_func_define_for_device(ClassInit *self,ClassN
       if(parentInitFunc==NULL)
          continue;
       n_string_append_printf(codes,"\t%s.%s((%s *)self);\n",
-            infos[i]->className.userName,initMethod,initMethod);
+            infos[i]->className.userName,initMethod,infos[i]->className.userName);
    }
 
    char *modify=createFieldModifyCodes_for_device(self,className);
